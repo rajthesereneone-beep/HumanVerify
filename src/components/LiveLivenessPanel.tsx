@@ -1,0 +1,1362 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Camera,
+  Mic,
+  ShieldCheck,
+  RefreshCw,
+  Play,
+  Square,
+  Eye,
+  MoveHorizontal,
+  Volume2,
+  AlertCircle,
+  Lock,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  SlidersHorizontal,
+} from 'lucide-react';
+import type {
+  ChallengeKind,
+  LivenessChallenge,
+  LivenessResult,
+  VerificationLogEntry,
+} from '../types/verification';
+import {
+  createLivenessVisionTracker,
+  evaluateLivenessSession,
+  evaluateSpokenDigits,
+  extractHeadPoseFromLandmarks,
+  extractHeadPoseFromMatrix,
+  generateChallenge,
+  type ExternalFaceTelemetry,
+  type FaceBoxNorm,
+} from '../lib/pipelines/livenessPipeline';
+import {
+  detectFaceLandmarksForVideo,
+  getFaceLandmarker,
+} from '../lib/pipelines/faceLandmarkerClient';
+import type { FaceLandmarker } from '@mediapipe/tasks-vision';
+import { StatusBadge } from './StatusBadge';
+import { ConfidenceMeter, ConfidenceRing } from './ConfidenceMeter';
+
+interface LiveLivenessPanelProps {
+  onRecordLog: (entry: VerificationLogEntry) => void;
+}
+
+type PermissionState = 'idle' | 'requesting' | 'granted' | 'denied' | 'simulated';
+type SessionPhase = 'ready' | 'capturing' | 'analyzing' | 'completed';
+
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((event?: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLog }) => {
+  const [permission, setPermission] = useState<PermissionState>('idle');
+  const [permissionError, setPermissionError] = useState<string | null>(null);
+  const [micActive, setMicActive] = useState(false);
+
+  const [challenge, setChallenge] = useState<LivenessChallenge>(() =>
+    generateChallenge('read-digits')
+  );
+  const [phase, setPhase] = useState<SessionPhase>('ready');
+  const [timeLeft, setTimeLeft] = useState<number>(challenge.durationSec);
+  const [simOutcome, setSimOutcome] = useState<'pass' | 'review' | 'spoof'>('pass');
+
+  const [facePresence, setFacePresence] = useState(0);
+  const [motionCue, setMotionCue] = useState(0);
+  const [blinkCount, setBlinkCount] = useState(0);
+  const [headYawDeg, setHeadYawDeg] = useState(0);
+  const [peakYawDeg, setPeakYawDeg] = useState(0);
+  const [returnedToCenter, setReturnedToCenter] = useState(false);
+  const [audioBars, setAudioBars] = useState<number[]>(() => Array(24).fill(8));
+  const [audioPeak, setAudioPeak] = useState(0);
+  const [transcript, setTranscript] = useState<string>('');
+  const [speechSupported, setSpeechSupported] = useState(false);
+
+  const [result, setResult] = useState<LivenessResult | null>(null);
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const landmarkerRef = useRef<FaceLandmarker | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const speechRef = useRef<SpeechRecognitionLike | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  const phaseRef = useRef<SessionPhase>(phase);
+  const challengeKindRef = useRef<ChallengeKind>(challenge.kind);
+  const simOutcomeRef = useRef<'pass' | 'review' | 'spoof'>(simOutcome);
+  phaseRef.current = phase;
+  challengeKindRef.current = challenge.kind;
+  simOutcomeRef.current = simOutcome;
+
+  const visionTrackerRef = useRef(createLivenessVisionTracker());
+  const facePresenceRef = useRef(0);
+  const motionCueRef = useRef(0);
+  const headYawRef = useRef(0);
+  const peakYawRef = useRef(0);
+  const faceBoxRef = useRef<FaceBoxNorm>({ x: 0.29, y: 0.18, w: 0.42, h: 0.64 });
+
+  const sessionStatsRef = useRef({
+    faceSamples: [] as number[],
+    motionSamples: [] as number[],
+    peakMotion: 0,
+    blinkCount: 0,
+    headYawPeakDeg: 0,
+    yawTurnFrames: 0,
+    returnedToCenter: false,
+    audioRmsPeak: 0,
+    vadFrames: 0,
+    transcript: '',
+    speechRecognitionAvailable: false,
+  });
+
+  useEffect(() => {
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    setSpeechSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
+  }, []);
+
+  const stopHardware = useCallback(() => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    const activeSpeech = speechRef.current;
+    speechRef.current = null;
+    if (activeSpeech) {
+      try {
+        activeSpeech.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    analyserRef.current = null;
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    visionTrackerRef.current.resetAll();
+    setMicActive(false);
+  }, []);
+
+  useEffect(() => {
+    if (permission !== 'granted') return;
+    let cancelled = false;
+    getFaceLandmarker().then((lm) => {
+      if (!cancelled && lm) {
+        landmarkerRef.current = lm;
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [permission]);
+
+  useEffect(() => {
+    return () => {
+      stopHardware();
+    };
+  }, [stopHardware]);
+
+  // Clean biometric alignment oval & corner reticle ticks
+  const drawOverlay = useCallback(
+    (
+      ctx: CanvasRenderingContext2D,
+      width: number,
+      height: number,
+      presence: number,
+      _motion: number,
+      _blinks: number,
+      yawDeg: number,
+      faceBox: FaceBoxNorm,
+      isSimulated: boolean,
+      tick: number
+    ) => {
+      ctx.clearRect(0, 0, width, height);
+
+      const curPhase = phaseRef.current;
+      const curKind = challengeKindRef.current;
+      const curSimOutcome = simOutcomeRef.current;
+
+      if (isSimulated) {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+        ctx.lineWidth = 1;
+        for (let gx = 0; gx < width; gx += 40) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, height);
+          ctx.stroke();
+        }
+        for (let gy = 0; gy < height; gy += 40) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(width, gy);
+          ctx.stroke();
+        }
+
+        const swayAmp =
+          curSimOutcome === 'spoof' ? 2 : curSimOutcome === 'review' ? 10 : 28;
+        const swayX =
+          curPhase === 'capturing' && curKind === 'head-turn'
+            ? Math.sin(tick * 0.065) * swayAmp
+            : curSimOutcome === 'spoof'
+            ? 0
+            : Math.sin(tick * 0.03) * 3;
+        const cx = width / 2 + swayX;
+        const cy = height / 2 - 8;
+
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.28)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 62, 82, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const simBlinkWindow =
+          curPhase === 'capturing' &&
+          curKind === 'blink-twice' &&
+          curSimOutcome !== 'spoof' &&
+          ((tick >= 52 && tick <= 62) ||
+            (curSimOutcome === 'pass' && tick >= 122 && tick <= 132));
+        ctx.strokeStyle = 'rgba(167, 243, 208, 0.85)';
+        ctx.lineWidth = 1.5;
+        [-22, 22].forEach((dx) => {
+          ctx.beginPath();
+          if (simBlinkWindow) {
+            ctx.moveTo(cx + dx - 10, cy - 12);
+            ctx.lineTo(cx + dx + 10, cy - 12);
+          } else {
+            ctx.ellipse(cx + dx, cy - 12, 10, 5, 0, 0, Math.PI * 2);
+          }
+          ctx.stroke();
+        });
+
+        const mouthOpen =
+          curPhase === 'capturing' && curKind === 'read-digits' && curSimOutcome !== 'spoof'
+            ? Math.abs(Math.sin(tick * 0.25)) * 7 + 2
+            : 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 32, 16, mouthOpen, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Thin biometric alignment oval centered in the viewfinder
+      const ovalCx = width * 0.5;
+      const ovalCy = height * 0.46;
+      const ovalRx = width * 0.19;
+      const ovalRy = height * 0.31;
+
+      const isLocked = presence >= 65;
+      ctx.save();
+      ctx.strokeStyle = isLocked
+        ? 'rgba(5, 150, 105, 0.55)'
+        : 'rgba(255, 255, 255, 0.28)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash(isLocked ? [] : [5, 5]);
+      ctx.beginPath();
+      ctx.ellipse(ovalCx, ovalCy, ovalRx, ovalRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Subtle corner reticle ticks around the tracked face box
+      const boxW = isSimulated ? Math.round(width * 0.42) : Math.round(width * faceBox.w);
+      const boxH = isSimulated ? Math.round(height * 0.64) : Math.round(height * faceBox.h);
+      const jitterX =
+        isSimulated && curPhase === 'capturing' && curKind === 'head-turn'
+          ? Math.sin(tick * 0.065) *
+            (curSimOutcome === 'spoof' ? 1 : curSimOutcome === 'review' ? 7 : 18)
+          : 0;
+      const bx = isSimulated
+        ? Math.round((width - boxW) / 2 + jitterX)
+        : Math.round(width * faceBox.x);
+      const by = isSimulated
+        ? Math.round((height - boxH) / 2 - 8)
+        : Math.round(height * faceBox.y);
+
+      ctx.strokeStyle = isLocked ? '#10b981' : '#f59e0b';
+      ctx.lineWidth = 2;
+      const corner = 16;
+
+      // Top-left
+      ctx.beginPath();
+      ctx.moveTo(bx, by + corner);
+      ctx.lineTo(bx, by);
+      ctx.lineTo(bx + corner, by);
+      ctx.stroke();
+      // Top-right
+      ctx.beginPath();
+      ctx.moveTo(bx + boxW - corner, by);
+      ctx.lineTo(bx + boxW, by);
+      ctx.lineTo(bx + boxW, by + corner);
+      ctx.stroke();
+      // Bottom-left
+      ctx.beginPath();
+      ctx.moveTo(bx, by + boxH - corner);
+      ctx.lineTo(bx, by + boxH);
+      ctx.lineTo(bx + corner, by + boxH);
+      ctx.stroke();
+      // Bottom-right
+      ctx.beginPath();
+      ctx.moveTo(bx + boxW - corner, by + boxH);
+      ctx.lineTo(bx + boxW, by + boxH);
+      ctx.lineTo(bx + boxW, by + boxH - corner);
+      ctx.stroke();
+
+      // Compact yaw indicator bar only during head-turn challenge
+      if (curKind === 'head-turn') {
+        const gaugeW = Math.min(120, Math.max(72, boxW - 36));
+        const gaugeX = bx + (boxW - gaugeW) / 2;
+        const gaugeY = Math.min(height - 76, by + boxH + 12);
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.beginPath();
+        ctx.roundRect(gaugeX - 6, gaugeY - 6, gaugeW + 12, 12, 6);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(gaugeX, gaugeY);
+        ctx.lineTo(gaugeX + gaugeW, gaugeY);
+        ctx.stroke();
+
+        const midX = gaugeX + gaugeW * 0.5;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.beginPath();
+        ctx.moveTo(midX, gaugeY - 3);
+        ctx.lineTo(midX, gaugeY + 3);
+        ctx.stroke();
+
+        const normYaw = Math.max(-1, Math.min(1, yawDeg / 35));
+        const dotX = midX + normYaw * (gaugeW * 0.48);
+        ctx.fillStyle = Math.abs(yawDeg) >= 11 ? '#10b981' : '#ffffff';
+        ctx.beginPath();
+        ctx.arc(dotX, gaugeY, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (permission !== 'granted' && permission !== 'simulated') return;
+
+    let tick = 0;
+    const freqData = analyserRef.current
+      ? new Uint8Array(analyserRef.current.frequencyBinCount)
+      : null;
+
+    const loop = () => {
+      tick++;
+      const overlay = overlayCanvasRef.current;
+      const overlayCtx = overlay?.getContext('2d');
+      const curPhase = phaseRef.current;
+      const curKind = challengeKindRef.current;
+      const curSimOutcome = simOutcomeRef.current;
+
+      if (permission === 'granted' && videoRef.current && videoRef.current.readyState >= 2) {
+        if (!sampleCanvasRef.current) {
+          sampleCanvasRef.current = document.createElement('canvas');
+          sampleCanvasRef.current.width = 256;
+          sampleCanvasRef.current.height = 192;
+        }
+        const sCanvas = sampleCanvasRef.current;
+        const sCtx = sCanvas.getContext('2d', { willReadFrequently: true });
+        const video = videoRef.current;
+        if (sCtx && tick % 2 === 0 && video.videoWidth > 0 && video.videoHeight > 0) {
+          const vw = video.videoWidth;
+          const vh = video.videoHeight;
+          const targetAspect = sCanvas.width / sCanvas.height;
+          const videoAspect = vw / vh;
+          let sx = 0;
+          let sy = 0;
+          let sw = vw;
+          let sh = vh;
+          if (videoAspect > targetAspect) {
+            sw = vh * targetAspect;
+            sx = (vw - sw) / 2;
+          } else if (videoAspect < targetAspect) {
+            sh = vw / targetAspect;
+            sy = (vh - sh) / 2;
+          }
+
+          sCtx.save();
+          sCtx.translate(sCanvas.width, 0);
+          sCtx.scale(-1, 1);
+          sCtx.drawImage(video, sx, sy, sw, sh, 0, 0, sCanvas.width, sCanvas.height);
+          sCtx.restore();
+
+          let externalFace: ExternalFaceTelemetry | undefined;
+          const landmarker = landmarkerRef.current;
+          if (landmarker) {
+            const mpResult = detectFaceLandmarksForVideo(landmarker, sCanvas, performance.now());
+            if (mpResult) {
+              const landmarks = mpResult.faceLandmarks?.[0];
+              const matrixData = mpResult.facialTransformationMatrixes?.[0]?.data;
+              const matrixPose = extractHeadPoseFromMatrix(matrixData);
+              const lmPose = extractHeadPoseFromLandmarks(landmarks);
+
+              if (matrixPose || lmPose) {
+                externalFace = {
+                  detected: true,
+                  yawDeg: matrixPose ? matrixPose.yawDeg : lmPose?.yawDeg,
+                  pitchDeg: matrixPose?.pitchDeg,
+                  rollDeg: matrixPose?.rollDeg,
+                  faceBox: lmPose?.faceBox,
+                  poseSource: matrixPose ? 'mediapipe-matrix' : 'mediapipe-landmarks',
+                };
+              } else {
+                externalFace = { detected: false };
+              }
+            }
+          }
+
+          const imgData = sCtx.getImageData(0, 0, sCanvas.width, sCanvas.height);
+          const now = Date.now();
+          const telemetry = visionTrackerRef.current.processFrame(
+            imgData,
+            now,
+            curPhase === 'capturing',
+            externalFace
+          );
+
+          facePresenceRef.current = telemetry.centerFacePresence;
+          motionCueRef.current = telemetry.motionScore;
+          headYawRef.current = telemetry.headYawDeg;
+          peakYawRef.current = telemetry.peakHeadYawDeg;
+          faceBoxRef.current = telemetry.faceBox;
+
+          setFacePresence(telemetry.centerFacePresence);
+          setMotionCue(telemetry.motionScore);
+          setHeadYawDeg(telemetry.headYawDeg);
+          setPeakYawDeg(telemetry.peakHeadYawDeg);
+          setReturnedToCenter(telemetry.returnedToCenter);
+
+          if (curPhase === 'capturing') {
+            sessionStatsRef.current.faceSamples.push(telemetry.centerFacePresence);
+            sessionStatsRef.current.motionSamples.push(telemetry.motionScore);
+            if (telemetry.motionScore > sessionStatsRef.current.peakMotion) {
+              sessionStatsRef.current.peakMotion = telemetry.motionScore;
+            }
+            if (telemetry.blinkCount !== sessionStatsRef.current.blinkCount) {
+              sessionStatsRef.current.blinkCount = telemetry.blinkCount;
+              setBlinkCount(telemetry.blinkCount);
+            }
+            sessionStatsRef.current.headYawPeakDeg = telemetry.peakHeadYawDeg;
+            sessionStatsRef.current.yawTurnFrames = visionTrackerRef.current.getYawTurnFrames();
+            sessionStatsRef.current.returnedToCenter = telemetry.returnedToCenter;
+          }
+        }
+      } else if (permission === 'simulated' && tick % 3 === 0) {
+        const presence = curSimOutcome === 'spoof' ? 42 + (tick % 6) : 93 + (tick % 5);
+        const motion =
+          curPhase === 'capturing'
+            ? curSimOutcome === 'spoof'
+              ? 3 + (tick % 3)
+              : 24 + Math.round(Math.abs(Math.sin(tick * 0.14)) * 34)
+            : 11 + (tick % 5);
+
+        const simYaw =
+          curPhase === 'capturing' && curKind === 'head-turn'
+            ? curSimOutcome === 'spoof'
+              ? Math.sin(tick * 0.08) * 1.4
+              : curSimOutcome === 'review'
+              ? Math.sin(tick * 0.065) * 7.2
+              : Math.sin(tick * 0.065) * 22
+            : 0;
+
+        facePresenceRef.current = presence;
+        motionCueRef.current = motion;
+        headYawRef.current = Number(simYaw.toFixed(1));
+        if (curPhase === 'capturing' && Math.abs(simYaw) > peakYawRef.current) {
+          peakYawRef.current = Number(Math.abs(simYaw).toFixed(1));
+        }
+        if (curPhase === 'capturing' && peakYawRef.current >= 11 && Math.abs(simYaw) <= 8) {
+          setReturnedToCenter(true);
+        }
+
+        if (curPhase === 'capturing' && curSimOutcome !== 'spoof') {
+          if (
+            (tick >= 60 && tick <= 63 && sessionStatsRef.current.blinkCount < 1) ||
+            (curSimOutcome === 'pass' &&
+              tick >= 129 &&
+              tick <= 132 &&
+              sessionStatsRef.current.blinkCount < 2)
+          ) {
+            sessionStatsRef.current.blinkCount += 1;
+            setBlinkCount(sessionStatsRef.current.blinkCount);
+          }
+        }
+
+        setFacePresence(presence);
+        setMotionCue(motion);
+        setHeadYawDeg(headYawRef.current);
+        setPeakYawDeg(peakYawRef.current);
+      }
+
+      if (analyserRef.current && freqData && tick % 2 === 0) {
+        analyserRef.current.getByteFrequencyData(freqData);
+        const bucketSize = Math.max(1, Math.floor(freqData.length / 24));
+        const nextBars: number[] = [];
+        let energySum = 0;
+
+        for (let b = 0; b < 24; b++) {
+          let sum = 0;
+          for (let j = 0; j < bucketSize; j++) {
+            sum += freqData[b * bucketSize + j] ?? 0;
+          }
+          const avg = sum / bucketSize / 255;
+          energySum += avg;
+          nextBars.push(Math.max(8, Math.min(100, Math.round(avg * 145))));
+        }
+
+        const rms = energySum / 24;
+        setAudioBars(nextBars);
+        setAudioPeak(Math.round(rms * 100));
+
+        if (curPhase === 'capturing') {
+          if (rms > sessionStatsRef.current.audioRmsPeak) {
+            sessionStatsRef.current.audioRmsPeak = rms;
+          }
+          if (rms > 0.05) {
+            sessionStatsRef.current.vadFrames += 1;
+          }
+        }
+      } else if (permission === 'simulated' && tick % 3 === 0) {
+        const activeSpeech =
+          curPhase === 'capturing' && curKind === 'read-digits' && curSimOutcome !== 'spoof';
+        const nextBars = Array.from({ length: 24 }, (_, idx) => {
+          const base = activeSpeech
+            ? 24 + Math.abs(Math.sin(tick * 0.25 + idx * 0.5)) * 62
+            : 8 + Math.abs(Math.sin(tick * 0.08 + idx)) * 12;
+          return Math.round(base);
+        });
+        setAudioBars(nextBars);
+        setAudioPeak(activeSpeech ? 46 : 10);
+      }
+
+      if (overlay && overlayCtx) {
+        drawOverlay(
+          overlayCtx,
+          overlay.width,
+          overlay.height,
+          facePresenceRef.current,
+          motionCueRef.current,
+          sessionStatsRef.current.blinkCount,
+          headYawRef.current,
+          faceBoxRef.current,
+          permission === 'simulated',
+          tick
+        );
+      }
+
+      rafRef.current = requestAnimationFrame(loop);
+    };
+
+    rafRef.current = requestAnimationFrame(loop);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [permission, drawOverlay]);
+
+  const enableCameraAndMic = async () => {
+    stopHardware();
+    setPermission('requesting');
+    setPermissionError(null);
+    setResult(null);
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setPermission('denied');
+      setPermissionError(
+        'MediaDevices API is unavailable in this browser context. Use Simulated Feed to test.'
+      );
+      return;
+    }
+
+    try {
+      let stream: MediaStream;
+      let hasAudio = true;
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: true,
+        });
+      } catch {
+        hasAudio = false;
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+      }
+
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => {});
+      }
+
+      if (hasAudio && stream.getAudioTracks().length > 0) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const audioCtx = new AudioCtx();
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 128;
+        source.connect(analyser);
+        audioCtxRef.current = audioCtx;
+        analyserRef.current = analyser;
+        setMicActive(true);
+      }
+
+      setPermission('granted');
+      setPhase('ready');
+    } catch (err) {
+      setPermission('denied');
+      const message =
+        err instanceof Error ? err.message : 'Camera/microphone permission was declined.';
+      setPermissionError(
+        `${message} Grant access in your browser bar or use Simulated Feed below.`
+      );
+    }
+  };
+
+  const enableSimulatedMode = () => {
+    stopHardware();
+    setPermissionError(null);
+    setResult(null);
+    setMicActive(true);
+    setPermission('simulated');
+    setPhase('ready');
+  };
+
+  const pickChallenge = (kind?: ChallengeKind) => {
+    const next = generateChallenge(kind);
+    setChallenge(next);
+    setTimeLeft(next.durationSec);
+    setPhase('ready');
+    setResult(null);
+    setTranscript('');
+    setBlinkCount(0);
+    setHeadYawDeg(0);
+    setPeakYawDeg(0);
+    setReturnedToCenter(false);
+    peakYawRef.current = 0;
+  };
+
+  const finishCapture = useCallback(() => {
+    phaseRef.current = 'analyzing';
+    const activeSpeech = speechRef.current;
+    speechRef.current = null;
+    if (activeSpeech) {
+      try {
+        activeSpeech.stop();
+      } catch {
+        // ignore
+      }
+    }
+
+    setPhase('analyzing');
+
+    window.setTimeout(() => {
+      const stats = sessionStatsRef.current;
+      const avgFace =
+        stats.faceSamples.length > 0
+          ? stats.faceSamples.reduce((a, b) => a + b, 0) / stats.faceSamples.length
+          : 78;
+      const avgMot =
+        stats.motionSamples.length > 0
+          ? stats.motionSamples.reduce((a, b) => a + b, 0) / stats.motionSamples.length
+          : 18;
+
+      const evalResult = evaluateLivenessSession({
+        challenge,
+        processingMode: permission === 'simulated' ? 'simulated-demo' : 'on-device-live',
+        simulationOutcome: simOutcome,
+        avgFacePresence: avgFace,
+        peakMotion: stats.peakMotion,
+        avgMotion: avgMot,
+        blinkCount: stats.blinkCount,
+        headYawPeakDeg: stats.headYawPeakDeg,
+        yawTurnFrames: stats.yawTurnFrames,
+        returnedToCenter: stats.returnedToCenter,
+        audioRmsPeak: stats.audioRmsPeak,
+        vadActiveFrames: stats.vadFrames,
+        transcriptObserved: stats.transcript || null,
+        speechRecognitionAvailable: stats.speechRecognitionAvailable,
+      });
+
+      setResult(evalResult);
+      setPhase('completed');
+
+      onRecordLog({
+        id: `log-${Date.now()}`,
+        timestamp: evalResult.completedAt,
+        mode: 'Live Challenge',
+        targetName: evalResult.challenge.instruction,
+        confidence: evalResult.confidence,
+        verdict: evalResult.verdict,
+        keyNotes: evalResult.notes,
+        details: {
+          processingMode:
+            evalResult.processingMode === 'on-device-live'
+              ? 'On-device WebRTC + Web Audio VAD'
+              : 'Simulated On-Device Harness',
+          signals: evalResult.signals.map((s) => ({
+            label: s.label,
+            score: s.score,
+            summary: s.summary,
+          })),
+        },
+      });
+    }, 550);
+  }, [challenge, onRecordLog, permission, simOutcome]);
+
+  const startCapture = () => {
+    if (permission !== 'granted' && permission !== 'simulated') return;
+
+    visionTrackerRef.current.resetSession();
+    peakYawRef.current = 0;
+    headYawRef.current = 0;
+    sessionStatsRef.current = {
+      faceSamples: [],
+      motionSamples: [],
+      peakMotion: 0,
+      blinkCount: 0,
+      headYawPeakDeg: 0,
+      yawTurnFrames: 0,
+      returnedToCenter: false,
+      audioRmsPeak: 0,
+      vadFrames: 0,
+      transcript: '',
+      speechRecognitionAvailable: false,
+    };
+    setBlinkCount(0);
+    setHeadYawDeg(0);
+    setPeakYawDeg(0);
+    setReturnedToCenter(false);
+    setTranscript('');
+    setResult(null);
+    setTimeLeft(challenge.durationSec);
+    phaseRef.current = 'capturing';
+    setPhase('capturing');
+
+    if (permission === 'granted' && challenge.kind === 'read-digits' && micActive) {
+      const win = window as unknown as {
+        SpeechRecognition?: new () => SpeechRecognitionLike;
+        webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+      };
+      const Recognition = win.SpeechRecognition || win.webkitSpeechRecognition;
+      if (Recognition) {
+        try {
+          const rec = new Recognition();
+          rec.continuous = true;
+          rec.interimResults = true;
+          rec.lang = 'en-US';
+          let committedText = '';
+          let currentSessionText = '';
+          rec.onresult = (event) => {
+            const parts: string[] = [];
+            for (let i = 0; i < event.results.length; i++) {
+              const part = event.results[i][0]?.transcript?.trim();
+              if (part) parts.push(part);
+            }
+            currentSessionText = parts.join(' ');
+            const fullText = [committedText, currentSessionText].filter(Boolean).join(' ');
+            sessionStatsRef.current.transcript = fullText;
+            setTranscript(fullText);
+          };
+          rec.onerror = (event) => {
+            const errCode = event?.error;
+            if (
+              errCode === 'network' ||
+              errCode === 'service-not-allowed' ||
+              errCode === 'not-allowed' ||
+              errCode === 'audio-capture' ||
+              errCode === 'language-not-supported'
+            ) {
+              sessionStatsRef.current.speechRecognitionAvailable = false;
+            }
+          };
+          rec.onend = () => {
+            if (currentSessionText) {
+              committedText = [committedText, currentSessionText].filter(Boolean).join(' ');
+              currentSessionText = '';
+            }
+            if (
+              phaseRef.current === 'capturing' &&
+              speechRef.current === rec &&
+              sessionStatsRef.current.speechRecognitionAvailable
+            ) {
+              try {
+                rec.start();
+              } catch {
+                // ignore
+              }
+            }
+          };
+          rec.start();
+          speechRef.current = rec;
+          sessionStatsRef.current.speechRecognitionAvailable = true;
+        } catch {
+          sessionStatsRef.current.speechRecognitionAvailable = false;
+        }
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (phase !== 'capturing') return;
+    if (timeLeft <= 0) {
+      finishCapture();
+      return;
+    }
+    const timer = window.setTimeout(() => setTimeLeft((t) => t - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [phase, timeLeft, finishCapture]);
+
+  const liveDigitEval = evaluateSpokenDigits(transcript, challenge.targetDigits ?? '');
+  const digitsMatchedLive =
+    challenge.kind === 'read-digits' &&
+    Boolean(challenge.targetDigits) &&
+    (liveDigitEval.matched ||
+      (permission === 'simulated' && phase === 'capturing' && simOutcome === 'pass'));
+
+  const challengeStepStatus =
+    challenge.kind === 'blink-twice'
+      ? blinkCount >= 2
+        ? '2 / 2 blinks confirmed'
+        : blinkCount === 1
+        ? '1 / 2 blinks detected — blink once more'
+        : 'Look straight ahead and blink twice'
+      : challenge.kind === 'head-turn'
+      ? returnedToCenter && peakYawDeg >= 11
+        ? `Head turn (${Math.round(peakYawDeg)}°) & return confirmed`
+        : peakYawDeg >= 11
+        ? `Turn detected (${Math.round(peakYawDeg)}°) — return to center`
+        : `Turn head ~20° left or right · ${headYawDeg >= 0 ? '+' : ''}${Math.round(headYawDeg)}°`
+      : digitsMatchedLive
+      ? `Spoken digits verified`
+      : `Read aloud: ${challenge.targetDigits?.slice(0, 3)} ${challenge.targetDigits?.slice(3)}`;
+
+  const isStreamReady = permission === 'granted' || permission === 'simulated';
+
+  return (
+    <section aria-label="Live Liveness Verification" className="space-y-4">
+      {/* Workspace Header Strip */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-ink">
+            Live Liveness Check
+          </h1>
+          <p className="text-[13px] text-body">
+            Real-time facial kinematics and voice activity verification inside local browser memory.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-elevated px-2.5 py-1 font-mono text-[11px] text-body">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                permission === 'granted'
+                  ? 'bg-emerald'
+                  : permission === 'simulated'
+                  ? 'bg-cobalt'
+                  : permission === 'denied'
+                  ? 'bg-crimson'
+                  : 'bg-faint'
+              }`}
+            />
+            {permission === 'idle' && 'STANDBY'}
+            {permission === 'requesting' && 'REQUESTING ACCESS'}
+            {permission === 'granted' && (micActive ? 'CAMERA + MIC ACTIVE' : 'CAMERA ONLY')}
+            {permission === 'simulated' && 'SIMULATED FEED'}
+            {permission === 'denied' && 'ACCESS BLOCKED'}
+          </span>
+
+          {permission !== 'granted' && (
+            <button
+              type="button"
+              onClick={enableCameraAndMic}
+              className="transition-ui inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[13px] font-medium text-on-primary hover:opacity-90 cursor-pointer"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              Enable Camera &amp; Mic
+            </button>
+          )}
+          {permission !== 'simulated' && (
+            <button
+              type="button"
+              onClick={enableSimulatedMode}
+              className="transition-ui inline-flex h-8 items-center gap-1.5 rounded-md border border-hairline bg-elevated px-3 text-[13px] font-medium text-ink hover:bg-hairline-soft cursor-pointer"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-body" />
+              Simulated Feed
+            </button>
+          )}
+          {isStreamReady && (
+            <button
+              type="button"
+              onClick={() => {
+                stopHardware();
+                setPermission('idle');
+                setPhase('ready');
+              }}
+              className="transition-ui inline-flex h-8 items-center rounded-md border border-hairline bg-elevated px-3 text-[13px] font-medium text-body hover:text-ink cursor-pointer"
+            >
+              Disconnect
+            </button>
+          )}
+        </div>
+      </div>
+
+      {permissionError && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-crimson-border bg-crimson-soft px-4 py-3 text-[13px] text-crimson-deep">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <span className="font-medium">Camera &amp; Microphone Access: </span>
+            {permissionError}
+          </div>
+        </div>
+      )}
+
+      {/* Asymmetric 60% Camera Stage / 40% Telemetry & Challenge Panel */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[3fr_2fr] lg:items-start">
+        {/* Left 60%: Rounded-2xl Viewfinder */}
+        <div className="rounded-2xl border border-hairline bg-elevated p-3 shadow-whisper">
+          <div className="relative aspect-4/3 w-full overflow-hidden rounded-xl bg-[#0f172a]">
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              className={`h-full w-full object-cover -scale-x-100 ${
+                permission === 'granted' ? 'block' : 'hidden'
+              }`}
+            />
+            <canvas
+              ref={overlayCanvasRef}
+              width={640}
+              height={480}
+              className={`absolute inset-0 h-full w-full object-cover ${
+                isStreamReady ? 'block' : 'hidden'
+              }`}
+            />
+
+            {/* Top Floating Status Bar inside Viewfinder */}
+            {isStreamReady && (
+              <div className="pointer-events-none absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#0f172a]/70 px-2.5 py-1 font-mono text-[11px] text-white backdrop-blur-md">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      facePresence >= 65 ? 'bg-emerald' : 'bg-amber'
+                    }`}
+                  />
+                  <span>
+                    {facePresence >= 65 ? 'FACE LOCK' : 'ALIGN FACE'} ·{' '}
+                    <span className="tabular-nums">{facePresence}%</span>
+                  </span>
+                </div>
+
+                {phase === 'capturing' && (
+                  <div className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#0f172a]/75 px-2.5 py-1 font-mono text-[11px] font-medium text-white backdrop-blur-md">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-crimson" />
+                    <span className="tabular-nums">RECORDING · {timeLeft}s</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Floating Glassmorphic Challenge Banner */}
+            {isStreamReady && (
+              <div className="pointer-events-none absolute right-3 bottom-3 left-3 flex justify-center">
+                <div className="transition-ui flex w-full max-w-md items-center justify-between gap-3 rounded-xl border border-white/15 bg-[#0f172a]/72 px-4 py-2.5 text-white backdrop-blur-md">
+                  <div className="min-w-0">
+                    <span className="block font-mono text-[10px] uppercase tracking-wider text-white/60">
+                      {phase === 'capturing' ? 'Active Prompt' : 'Ready Prompt'}
+                    </span>
+                    <p className="truncate text-[13px] font-medium text-white">
+                      {phase === 'capturing' ? challengeStepStatus : challenge.instruction}
+                    </p>
+                  </div>
+                  {challenge.kind === 'read-digits' && challenge.targetDigits && (
+                    <span className="shrink-0 rounded-md border border-white/20 bg-white/10 px-2.5 py-1 font-mono text-[14px] font-semibold tracking-widest tabular-nums text-white">
+                      {challenge.targetDigits.slice(0, 3)} {challenge.targetDigits.slice(3)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Permission / Standby Screen */}
+            {!isStreamReady && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0f172a] p-6 text-center">
+                {/* Subtle biometric alignment reticle in standby */}
+                <div className="mb-5 flex h-20 w-16 items-center justify-center rounded-full border border-dashed border-white/20">
+                  <Camera className="h-6 w-6 text-white/80" />
+                </div>
+                <h2 className="text-[16px] font-semibold text-white">
+                  {permission === 'requesting'
+                    ? 'Waiting for camera & microphone permission'
+                    : 'Local Camera & Microphone Required'}
+                </h2>
+                <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-white/65">
+                  Video frames and spoken digits are analyzed strictly in browser memory to verify live 3D movement. No video or audio leaves your device.
+                </p>
+                <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={permission === 'requesting'}
+                    onClick={enableCameraAndMic}
+                    className="transition-ui inline-flex h-9 items-center gap-2 rounded-md bg-white px-4 text-[13px] font-medium text-[#0f172a] hover:bg-white/90 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    Enable Camera &amp; Mic
+                  </button>
+                  <button
+                    type="button"
+                    onClick={enableSimulatedMode}
+                    className="transition-ui inline-flex h-9 items-center gap-2 rounded-md border border-white/20 bg-white/10 px-4 text-[13px] font-medium text-white hover:bg-white/15 cursor-pointer"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    Run Simulated Feed
+                  </button>
+                </div>
+                <div className="mt-5 inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-white/45">
+                  <Lock className="h-3 w-3" />
+                  Zero server transmission · Local WebRTC stream
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Real-Time Audio Waveform & Speech Bar under Viewfinder */}
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-hairline bg-canvas p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium uppercase tracking-wider text-mute">
+                  <Volume2 className="h-3.5 w-3.5" />
+                  Live Audio Level
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-body">
+                  RMS {audioPeak}%
+                </span>
+              </div>
+              <div className="flex h-9 items-end gap-1 rounded-md border border-hairline bg-elevated px-2 py-1.5">
+                {audioBars.map((bar, i) => (
+                  <div
+                    key={i}
+                    className={`flex-1 rounded-xs transition-all duration-100 ${
+                      bar > 32 ? 'bg-cobalt' : 'bg-faint/60'
+                    }`}
+                    style={{ height: `${bar}%` }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-hairline bg-canvas p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium uppercase tracking-wider text-mute">
+                  <Mic className="h-3.5 w-3.5" />
+                  Speech / VAD Monitor
+                </span>
+                <span
+                  className={`font-mono text-[10.5px] font-medium ${
+                    challenge.kind !== 'read-digits'
+                      ? 'text-mute'
+                      : digitsMatchedLive
+                      ? 'text-emerald'
+                      : 'text-amber-deep'
+                  }`}
+                >
+                  {challenge.kind !== 'read-digits'
+                    ? 'AMBIENT VAD'
+                    : digitsMatchedLive
+                    ? 'MATCHED'
+                    : speechSupported || permission === 'simulated'
+                    ? 'LISTENING'
+                    : 'VAD FALLBACK'}
+                </span>
+              </div>
+              <div className="flex h-9 items-center rounded-md border border-hairline bg-elevated px-3 font-mono text-[12px] text-ink">
+                <span className="truncate">
+                  {challenge.kind === 'read-digits'
+                    ? transcript
+                      ? `"${transcript.trim()}"`
+                      : permission === 'simulated' && phase === 'capturing' && simOutcome === 'pass'
+                      ? `Matched "${challenge.targetDigits}"`
+                      : `Target: ${challenge.targetDigits}`
+                    : micActive
+                    ? 'Ambient room tone active'
+                    : 'Microphone standby'}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right 40%: Telemetry, Challenge Controls & Verdict */}
+        <div className="space-y-4">
+          {/* Challenge & Telemetry Card */}
+          <div className="rounded-2xl border border-hairline bg-elevated p-5 shadow-whisper">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-mute">
+                Challenge Configuration
+              </span>
+              <button
+                type="button"
+                disabled={phase === 'capturing'}
+                onClick={() => pickChallenge()}
+                className="transition-ui inline-flex h-7 items-center gap-1 rounded-md border border-hairline bg-canvas px-2.5 text-[12px] font-medium text-ink hover:bg-hairline-soft disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Randomize
+              </button>
+            </div>
+
+            {/* Challenge Type Segmented Pills */}
+            <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg border border-hairline bg-canvas p-1">
+              {(
+                [
+                  { kind: 'read-digits', label: 'Read Digits' },
+                  { kind: 'blink-twice', label: 'Blink Twice' },
+                  { kind: 'head-turn', label: 'Turn Head' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.kind}
+                  type="button"
+                  disabled={phase === 'capturing'}
+                  onClick={() => pickChallenge(item.kind)}
+                  className={`transition-ui rounded-md px-2 py-1.5 text-[12px] font-medium cursor-pointer ${
+                    challenge.kind === item.kind
+                      ? 'bg-elevated text-ink shadow-whisper ring-1 ring-hairline'
+                      : 'text-body hover:text-ink'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Active Challenge Detail */}
+            <div className="mt-4 rounded-xl border border-hairline bg-canvas p-4">
+              <p className="text-[14px] font-semibold text-ink">{challenge.instruction}</p>
+              {challenge.targetDigits && (
+                <div className="mt-3 flex items-center gap-1.5">
+                  {challenge.targetDigits.split('').map((d, i) => (
+                    <span
+                      key={i}
+                      className={`flex h-9 flex-1 items-center justify-center rounded-md border border-hairline bg-elevated font-mono text-[16px] font-semibold tabular-nums text-ink ${
+                        i === 2 ? 'mr-2' : ''
+                      }`}
+                    >
+                      {d}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <p className="mt-2.5 text-[12.5px] leading-relaxed text-body">{challenge.detail}</p>
+            </div>
+
+            {/* Live Biometric Telemetry Pills */}
+            <div className="mt-4 grid grid-cols-3 gap-2">
+              <div className="rounded-lg border border-hairline bg-canvas px-3 py-2">
+                <span className="block font-mono text-[10px] uppercase text-mute">Face Lock</span>
+                <span className="mt-0.5 flex items-center gap-1.5 font-mono text-[13px] font-semibold tabular-nums text-ink">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      facePresence >= 65 ? 'bg-emerald' : 'bg-faint'
+                    }`}
+                  />
+                  {facePresence}%
+                </span>
+              </div>
+              <div className="rounded-lg border border-hairline bg-canvas px-3 py-2">
+                <span className="flex items-center gap-1 font-mono text-[10px] uppercase text-mute">
+                  <Eye className="h-3 w-3" />
+                  Blinks
+                </span>
+                <span className="mt-0.5 block font-mono text-[13px] font-semibold tabular-nums text-ink">
+                  {challenge.kind === 'blink-twice' ? `${blinkCount} / 2` : blinkCount}
+                </span>
+              </div>
+              <div className="rounded-lg border border-hairline bg-canvas px-3 py-2">
+                <span className="flex items-center gap-1 font-mono text-[10px] uppercase text-mute">
+                  <MoveHorizontal className="h-3 w-3" />
+                  Head Yaw
+                </span>
+                <span className="mt-0.5 block font-mono text-[13px] font-semibold tabular-nums text-ink">
+                  {headYawDeg >= 0 ? '+' : ''}
+                  {Math.round(headYawDeg)}°
+                </span>
+              </div>
+            </div>
+
+            {/* Simulation Scenario Selector */}
+            {permission === 'simulated' && (
+              <div className="mt-3 flex items-center justify-between rounded-lg border border-hairline bg-canvas px-3 py-2">
+                <span className="font-mono text-[10.5px] uppercase tracking-wider text-mute">
+                  Simulation Preset
+                </span>
+                <div className="flex gap-1">
+                  {(['pass', 'review', 'spoof'] as const).map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      disabled={phase === 'capturing'}
+                      onClick={() => setSimOutcome(opt)}
+                      className={`transition-ui rounded px-2 py-0.5 font-mono text-[11px] uppercase cursor-pointer ${
+                        simOutcome === opt
+                          ? 'bg-primary text-on-primary'
+                          : 'text-body hover:text-ink'
+                      }`}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="mt-4">
+              {phase !== 'capturing' ? (
+                <button
+                  type="button"
+                  disabled={!isStreamReady}
+                  onClick={startCapture}
+                  className="transition-ui inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-[13.5px] font-medium text-on-primary hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  {phase === 'completed' ? 'Run Challenge Again' : 'Start Liveness Check'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={finishCapture}
+                  className="transition-ui inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-hairline bg-canvas px-4 text-[13.5px] font-medium text-ink hover:bg-hairline-soft cursor-pointer"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current text-crimson" />
+                  Finish Check Early ({timeLeft}s)
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Verdict & Signal Breakdown Card */}
+          <div className="rounded-2xl border border-hairline bg-elevated p-5 shadow-whisper">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-mute">
+                Verification Result
+              </span>
+              {result && <StatusBadge verdict={result.verdict} size="sm" />}
+            </div>
+
+            {phase === 'analyzing' ? (
+              <div className="py-10 text-center">
+                <div className="mx-auto mb-3 h-6 w-6 animate-spin rounded-full border-2 border-hairline border-t-ink" />
+                <p className="text-[14px] font-medium text-ink">Evaluating liveness signals...</p>
+                <p className="mt-1 font-mono text-[11.5px] text-mute">
+                  Checking facial kinematics &amp; audio coherence
+                </p>
+              </div>
+            ) : result ? (
+              <div className="animate-panel-enter mt-4 space-y-4">
+                <div className="flex items-center gap-4 rounded-xl border border-hairline bg-canvas p-4">
+                  <ConfidenceRing score={result.confidence} verdict={result.verdict} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-semibold text-ink">
+                      {result.plainVerdict.headline}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[11px] text-mute">
+                      {result.processingMode === 'on-device-live'
+                        ? 'LIVE WEBRTC'
+                        : 'SIMULATED'}{' '}
+                      · Face lock {Math.round(result.telemetry.faceDetectedRatio * 100)}%
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-[12.5px] ${
+                    result.verdict === 'PASS'
+                      ? 'border-emerald-border bg-emerald-soft text-emerald-deep'
+                      : result.verdict === 'NEEDS_REVIEW'
+                      ? 'border-amber-border bg-amber-soft text-amber-deep'
+                      : 'border-crimson-border bg-crimson-soft text-crimson-deep'
+                  }`}
+                >
+                  {result.verdict === 'PASS' ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                  ) : result.verdict === 'NEEDS_REVIEW' ? (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  ) : (
+                    <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  )}
+                  <div className="space-y-1">
+                    <p className="leading-relaxed">{result.plainVerdict.detail}</p>
+                    <p className="text-[11.5px] font-medium opacity-85">
+                      {result.plainVerdict.guidance}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {result.signals.map((sig) => (
+                    <div
+                      key={sig.key}
+                      className="rounded-lg border border-hairline bg-canvas p-3"
+                    >
+                      <ConfidenceMeter
+                        score={sig.score}
+                        verdict={sig.status}
+                        label={sig.label}
+                        compact
+                      />
+                      <p className="mt-1.5 text-[12px] text-body">{sig.summary}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2 font-mono text-[11px] text-mute">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald" />
+                  Recorded to local audit log
+                </div>
+              </div>
+            ) : (
+              <div className="py-8 text-center">
+                <p className="text-[14px] font-medium text-ink">Awaiting liveness capture</p>
+                <p className="mt-1 text-[12.5px] text-mute">
+                  Enable your camera or simulated feed, then start the check to measure real-time presence.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};

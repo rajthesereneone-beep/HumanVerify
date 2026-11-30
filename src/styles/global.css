@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+:root {
+  --primary: #0f172a;
+  --on-primary: #ffffff;
+  --ink: #0f172a;
+  --body: #475569;
+  --mute: #64748b;
+  --faint: #94a3b8;
+  --hairline: #e2e8f0;
+  --hairline-soft: #f1f5f9;
+  --canvas: #f8fafc;
+  --canvas-elevated: #ffffff;
+  --cobalt: #1d4ed8;
+  --cobalt-deep: #1e40af;
+  --cobalt-soft: #eff6ff;
+  --emerald: #059669;
+  --emerald-deep: #047857;
+  --emerald-soft: #ecfdf5;
+  --emerald-border: #a7f3d0;
+  --amber: #d97706;
+  --amber-deep: #b45309;
+  --amber-soft: #fffbeb;
+  --amber-border: #fde68a;
+  --crimson: #dc2626;
+  --crimson-deep: #b91c1c;
+  --crimson-soft: #fef2f2;
+  --crimson-border: #fecaca;
+  --shadow-whisper: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-floating: 0 4px 12px -2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+@theme inline {
+  --font-sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-ink: var(--ink);
+  --color-body: var(--body);
+  --color-mute: var(--mute);
+  --color-faint: var(--faint);
+  --color-hairline: var(--hairline);
+  --color-hairline-soft: var(--hairline-soft);
+  --color-canvas: var(--canvas);
+  --color-elevated: var(--canvas-elevated);
+
+  --color-cobalt: var(--cobalt);
+  --color-cobalt-deep: var(--cobalt-deep);
+  --color-cobalt-soft: var(--cobalt-soft);
+
+  --color-emerald: var(--emerald);
+  --color-emerald-deep: var(--emerald-deep);
+  --color-emerald-soft: var(--emerald-soft);
+  --color-emerald-border: var(--emerald-border);
+
+  --color-amber: var(--amber);
+  --color-amber-deep: var(--amber-deep);
+  --color-amber-soft: var(--amber-soft);
+  --color-amber-border: var(--amber-border);
+
+  --color-crimson: var(--crimson);
+  --color-crimson-deep: var(--crimson-deep);
+  --color-crimson-soft: var(--crimson-soft);
+  --color-crimson-border: var(--crimson-border);
+
+  --shadow-whisper: var(--shadow-whisper);
+  --shadow-floating: var(--shadow-floating);
+}
+
+@layer base {
+  html {
+    background-color: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--canvas);
+    color: var(--ink);
+    min-height: 100vh;
+    margin: 0;
+  }
+}
+
+@keyframes panelFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-panel-enter {
+  animation: panelFadeIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.transition-ui {
+  transition-property: color, background-color, border-color, opacity, transform, box-shadow;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
