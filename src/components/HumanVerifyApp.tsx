@@ -48,18 +48,40 @@ export const HumanVerifyApp: React.FC = () => {
   const navItems: {
     id: WorkspaceTab;
     label: string;
+    mobileLabel: string;
     icon: typeof Camera;
+    activeClass: string;
     badge?: number;
   }[] = [
-    { id: 'live', label: 'Live Liveness', icon: Camera },
-    { id: 'inspector', label: 'Media & Voice Inspector', icon: FileSearch },
-    { id: 'logs', label: 'Audit Log', icon: History, badge: logs.length },
+    {
+      id: 'live',
+      label: 'Live Liveness',
+      mobileLabel: 'Liveness',
+      icon: Camera,
+      activeClass: 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm shadow-indigo-500/25',
+    },
+    {
+      id: 'inspector',
+      label: 'Media Inspector',
+      mobileLabel: 'Inspector',
+      icon: FileSearch,
+      activeClass: 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-sm shadow-fuchsia-500/25',
+    },
+    {
+      id: 'logs',
+      label: 'Audit Log',
+      mobileLabel: 'Audit Log',
+      icon: History,
+      activeClass: 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-sm shadow-emerald-500/25',
+      badge: logs.length,
+    },
   ];
 
   return (
-    <div className="min-h-screen bg-canvas">
-      {/* Minimal Sticky Top Navigation Bar */}
-      <header className="sticky top-0 z-40 border-b border-hairline bg-elevated/95 backdrop-blur-sm">
+    <div className="min-h-screen">
+      {/* Colourful Sticky Top Navigation Bar */}
+      <header className="sticky top-0 z-40 border-b border-indigo-200/60 bg-white/85 backdrop-blur-md">
+        <div className="h-1 w-full bg-gradient-to-r from-blue-500 via-violet-500 via-fuchsia-500 to-emerald-400" />
         <div className="mx-auto flex h-14 max-w-[1240px] items-center justify-between gap-4 px-4 sm:px-6">
           {/* Product Wordmark */}
           <a
@@ -70,18 +92,18 @@ export const HumanVerifyApp: React.FC = () => {
             }}
             className="flex items-center gap-2.5 text-ink no-underline"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-on-primary">
-              <ScanFace className="h-4 w-4" strokeWidth={2} />
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-500 text-white shadow-sm shadow-indigo-500/25">
+              <ScanFace className="h-4.5 w-4.5" strokeWidth={2} />
             </span>
-            <span className="text-[15px] font-semibold tracking-[-0.02em] text-ink">
-              HumanVerify
+            <span className="text-[16px] font-semibold tracking-[-0.02em] text-ink">
+              Human<span className="bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 bg-clip-text text-transparent">Verify</span>
             </span>
           </a>
 
           {/* Segmented Tab Navigation (Desktop) */}
           <nav
             aria-label="Verification Workspace"
-            className="hidden items-center gap-1 rounded-lg border border-hairline bg-canvas p-1 md:inline-flex"
+            className="hidden items-center gap-1.5 rounded-xl border border-indigo-100 bg-indigo-50/60 p-1 md:inline-flex"
           >
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -91,20 +113,20 @@ export const HumanVerifyApp: React.FC = () => {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`transition-ui inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium cursor-pointer ${
+                  className={`transition-ui inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium cursor-pointer ${
                     active
-                      ? 'bg-elevated text-ink shadow-whisper ring-1 ring-hairline'
-                      : 'text-body hover:text-ink'
+                      ? item.activeClass
+                      : 'text-body hover:bg-white/70 hover:text-ink'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" />
                   <span>{item.label}</span>
                   {typeof item.badge === 'number' && item.badge > 0 && (
                     <span
-                      className={`ml-0.5 rounded px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                      className={`ml-0.5 rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
                         active
-                          ? 'bg-hairline-soft text-ink'
-                          : 'bg-elevated text-mute ring-1 ring-hairline'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-white text-indigo-700 ring-1 ring-indigo-200/70'
                       }`}
                     >
                       {item.badge}
@@ -117,10 +139,10 @@ export const HumanVerifyApp: React.FC = () => {
 
           {/* On-Device Local Processing Privacy Pill */}
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-2 rounded-full border border-hairline bg-canvas px-3 py-1 font-mono text-[11px] font-medium text-body">
+            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 px-3 py-1 font-mono text-[11px] font-medium text-emerald-800 shadow-whisper">
               <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald opacity-60" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald" />
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-65" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
               </span>
               <span className="hidden sm:inline">On-Device Local Processing</span>
               <span className="sm:hidden">On-Device</span>
@@ -129,8 +151,8 @@ export const HumanVerifyApp: React.FC = () => {
         </div>
 
         {/* Mobile Segmented Tab Bar */}
-        <div className="border-t border-hairline bg-canvas px-4 py-2 md:hidden">
-          <nav aria-label="Mobile Verification Navigation" className="grid grid-cols-3 gap-1">
+        <div className="border-t border-indigo-100 bg-indigo-50/40 px-4 py-2 md:hidden">
+          <nav aria-label="Mobile Verification Navigation" className="grid grid-cols-3 gap-1.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -139,22 +161,20 @@ export const HumanVerifyApp: React.FC = () => {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`transition-ui flex h-8 items-center justify-center gap-1.5 rounded-md px-2 text-[12px] font-medium cursor-pointer ${
+                  className={`transition-ui flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-[12px] font-medium cursor-pointer ${
                     active
-                      ? 'bg-elevated text-ink shadow-whisper ring-1 ring-hairline'
-                      : 'text-body hover:text-ink'
+                      ? item.activeClass
+                      : 'bg-white/60 text-body hover:bg-white hover:text-ink'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">
-                    {item.id === 'live'
-                      ? 'Liveness'
-                      : item.id === 'inspector'
-                      ? 'Inspector'
-                      : 'Audit Log'}
-                  </span>
+                  <span className="truncate">{item.mobileLabel}</span>
                   {typeof item.badge === 'number' && item.badge > 0 && (
-                    <span className="font-mono text-[10px] tabular-nums text-mute">
+                    <span
+                      className={`font-mono text-[10px] tabular-nums ${
+                        active ? 'text-white/90' : 'text-indigo-600'
+                      }`}
+                    >
                       {item.badge}
                     </span>
                   )}

@@ -2,43 +2,45 @@
 // Minimal clinical architecture & privacy footer
 ---
 
-<footer class="border-t border-hairline bg-elevated">
+<footer class="border-t border-indigo-200/60 bg-white/85 backdrop-blur-sm">
   <div class="mx-auto max-w-[1240px] px-4 py-8 sm:px-6">
-    <div class="grid grid-cols-1 gap-6 pb-8 md:grid-cols-3">
-      <div class="space-y-1.5">
-        <span class="font-mono text-[11px] font-medium uppercase tracking-wider text-mute">
+    <div class="grid grid-cols-1 gap-5 pb-8 md:grid-cols-3">
+      <div class="rounded-2xl border border-indigo-100 border-t-4 border-t-blue-500 bg-gradient-to-br from-blue-50/60 via-white to-indigo-50/40 p-5 shadow-whisper space-y-1.5">
+        <span class="inline-block rounded-md bg-blue-100/80 px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-blue-700">
           01 · Live Liveness
         </span>
-        <h3 class="text-[14px] font-semibold text-ink">WebRTC + 3D Face Mesh</h3>
+        <h3 class="pt-1 text-[14.5px] font-semibold text-ink">WebRTC + 3D Face Mesh</h3>
         <p class="text-[13px] leading-relaxed text-body">
           Tracks bilateral blinks, 3D head yaw, and live spoken digits via Web Audio VAD strictly in browser memory.
         </p>
       </div>
 
-      <div class="space-y-1.5">
-        <span class="font-mono text-[11px] font-medium uppercase tracking-wider text-mute">
-          02 · Media &amp; Voice Forensics
+      <div class="rounded-2xl border border-violet-100 border-t-4 border-t-fuchsia-500 bg-gradient-to-br from-violet-50/60 via-white to-fuchsia-50/40 p-5 shadow-whisper space-y-1.5">
+        <span class="inline-block rounded-md bg-fuchsia-100/80 px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-fuchsia-700">
+          02 · Unified Media Forensics
         </span>
-        <h3 class="text-[14px] font-semibold text-ink">Container, Pixel &amp; DSP Checks</h3>
+        <h3 class="pt-1 text-[14.5px] font-semibold text-ink">Photo, Video &amp; Audio Checks</h3>
         <p class="text-[13px] leading-relaxed text-body">
-          Inspects EXIF/container provenance, keyframe sensor grain and facial seam consistency, and cycle-to-cycle vocal jitter &amp; vocoder bandwidth.
+          Inspects EXIF/container provenance, keyframe sensor grain and facial seam consistency, and audio vocal jitter &amp; vocoder bandwidth in one unified inspector.
         </p>
       </div>
 
-      <div class="space-y-1.5">
-        <span class="font-mono text-[11px] font-medium uppercase tracking-wider text-mute">
+      <div class="rounded-2xl border border-emerald-100 border-t-4 border-t-teal-500 bg-gradient-to-br from-teal-50/60 via-white to-emerald-50/40 p-5 shadow-whisper space-y-1.5">
+        <span class="inline-block rounded-md bg-teal-100/80 px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-teal-700">
           03 · Local Audit Trail
         </span>
-        <h3 class="text-[14px] font-semibold text-ink">Zero-Upload Browser Storage</h3>
+        <h3 class="pt-1 text-[14.5px] font-semibold text-ink">Zero-Upload Browser Storage</h3>
         <p class="text-[13px] leading-relaxed text-body">
-          Records every check timestamp, confidence score, and forensic flag locally in <code class="font-mono text-[12px] text-ink">localStorage</code>.
+          Records every check timestamp, confidence score, and forensic flag locally in <code class="font-mono text-[12px] text-teal-800">localStorage</code>.
         </p>
       </div>
     </div>
 
-    <div class="flex flex-col gap-2 border-t border-hairline pt-5 text-[12px] text-mute sm:flex-row sm:items-center sm:justify-between">
-      <span class="font-medium text-ink">HumanVerify</span>
-      <span class="font-mono text-[11px] uppercase tracking-wider">
+    <div class="flex flex-col gap-2 border-t border-indigo-100 pt-5 text-[12px] text-mute sm:flex-row sm:items-center sm:justify-between">
+      <span class="font-semibold text-ink">
+        Human<span class="bg-gradient-to-r from-indigo-600 to-fuchsia-600 bg-clip-text text-transparent">Verify</span>
+      </span>
+      <span class="font-mono text-[11px] uppercase tracking-wider text-indigo-700/80">
         100% On-Device · No Server Uploads · Probabilistic Signals
       </span>
     </div>

@@ -868,26 +868,31 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
     <section aria-label="Live Liveness Verification" className="space-y-4">
       {/* Workspace Header Strip */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-ink">
-            Live Liveness Check
-          </h1>
-          <p className="text-[13px] text-body">
-            Real-time facial kinematics and voice activity verification inside local browser memory.
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/20">
+            <Camera className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-[21px] font-semibold tracking-[-0.02em] text-ink">
+              Live Liveness Check
+            </h1>
+            <p className="text-[13px] text-body">
+              Real-time facial kinematics and voice activity verification inside local browser memory.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-elevated px-2.5 py-1 font-mono text-[11px] text-body">
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200/80 bg-white/90 px-2.5 py-1 font-mono text-[11px] font-medium text-indigo-900 shadow-whisper">
             <span
-              className={`h-1.5 w-1.5 rounded-full ${
+              className={`h-2 w-2 rounded-full ${
                 permission === 'granted'
-                  ? 'bg-emerald'
+                  ? 'bg-emerald-500'
                   : permission === 'simulated'
-                  ? 'bg-cobalt'
+                  ? 'bg-blue-500'
                   : permission === 'denied'
-                  ? 'bg-crimson'
-                  : 'bg-faint'
+                  ? 'bg-rose-500'
+                  : 'bg-slate-400'
               }`}
             />
             {permission === 'idle' && 'STANDBY'}
@@ -901,7 +906,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
             <button
               type="button"
               onClick={enableCameraAndMic}
-              className="transition-ui inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-[13px] font-medium text-on-primary hover:opacity-90 cursor-pointer"
+              className="transition-ui inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-[13px] font-medium text-white shadow-sm shadow-indigo-500/25 hover:opacity-95 cursor-pointer"
             >
               <Camera className="h-3.5 w-3.5" />
               Enable Camera &amp; Mic
@@ -911,9 +916,9 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
             <button
               type="button"
               onClick={enableSimulatedMode}
-              className="transition-ui inline-flex h-8 items-center gap-1.5 rounded-md border border-hairline bg-elevated px-3 text-[13px] font-medium text-ink hover:bg-hairline-soft cursor-pointer"
+              className="transition-ui inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/80 px-3 text-[13px] font-medium text-indigo-800 hover:bg-indigo-100/80 cursor-pointer"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-body" />
+              <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600" />
               Simulated Feed
             </button>
           )}
@@ -925,7 +930,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                 setPermission('idle');
                 setPhase('ready');
               }}
-              className="transition-ui inline-flex h-8 items-center rounded-md border border-hairline bg-elevated px-3 text-[13px] font-medium text-body hover:text-ink cursor-pointer"
+              className="transition-ui inline-flex h-8.5 items-center rounded-lg border border-rose-200 bg-rose-50/70 px-3 text-[13px] font-medium text-rose-700 hover:bg-rose-100/80 cursor-pointer"
             >
               Disconnect
             </button>
@@ -934,8 +939,8 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
       </div>
 
       {permissionError && (
-        <div className="flex items-start gap-2.5 rounded-xl border border-crimson-border bg-crimson-soft px-4 py-3 text-[13px] text-crimson-deep">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+        <div className="flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-[13px] text-rose-800 shadow-whisper">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
           <div>
             <span className="font-medium">Camera &amp; Microphone Access: </span>
             {permissionError}
@@ -946,8 +951,8 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
       {/* Asymmetric 60% Camera Stage / 40% Telemetry & Challenge Panel */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[3fr_2fr] lg:items-start">
         {/* Left 60%: Rounded-2xl Viewfinder */}
-        <div className="rounded-2xl border border-hairline bg-elevated p-3 shadow-whisper">
-          <div className="relative aspect-4/3 w-full overflow-hidden rounded-xl bg-[#0f172a]">
+        <div className="rounded-2xl border border-indigo-100 bg-white/95 p-3 shadow-whisper">
+          <div className="relative aspect-4/3 w-full overflow-hidden rounded-xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900">
             <video
               ref={videoRef}
               playsInline
@@ -968,10 +973,10 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
             {/* Top Floating Status Bar inside Viewfinder */}
             {isStreamReady && (
               <div className="pointer-events-none absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#0f172a]/70 px-2.5 py-1 font-mono text-[11px] text-white backdrop-blur-md">
+                <div className="inline-flex items-center gap-2 rounded-lg border border-white/20 bg-slate-950/75 px-2.5 py-1 font-mono text-[11px] text-white backdrop-blur-md">
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      facePresence >= 65 ? 'bg-emerald' : 'bg-amber'
+                    className={`h-2 w-2 rounded-full ${
+                      facePresence >= 65 ? 'bg-emerald-400' : 'bg-amber-400'
                     }`}
                   />
                   <span>
@@ -981,8 +986,8 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                 </div>
 
                 {phase === 'capturing' && (
-                  <div className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-[#0f172a]/75 px-2.5 py-1 font-mono text-[11px] font-medium text-white backdrop-blur-md">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-crimson" />
+                  <div className="inline-flex items-center gap-2 rounded-lg border border-rose-400/40 bg-rose-950/80 px-2.5 py-1 font-mono text-[11px] font-medium text-white backdrop-blur-md">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-rose-400" />
                     <span className="tabular-nums">RECORDING · {timeLeft}s</span>
                   </div>
                 )}
@@ -992,9 +997,9 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
             {/* Floating Glassmorphic Challenge Banner */}
             {isStreamReady && (
               <div className="pointer-events-none absolute right-3 bottom-3 left-3 flex justify-center">
-                <div className="transition-ui flex w-full max-w-md items-center justify-between gap-3 rounded-xl border border-white/15 bg-[#0f172a]/72 px-4 py-2.5 text-white backdrop-blur-md">
+                <div className="transition-ui flex w-full max-w-md items-center justify-between gap-3 rounded-xl border border-indigo-300/25 bg-slate-950/75 px-4 py-2.5 text-white backdrop-blur-md">
                   <div className="min-w-0">
-                    <span className="block font-mono text-[10px] uppercase tracking-wider text-white/60">
+                    <span className="block font-mono text-[10px] uppercase tracking-wider text-indigo-300">
                       {phase === 'capturing' ? 'Active Prompt' : 'Ready Prompt'}
                     </span>
                     <p className="truncate text-[13px] font-medium text-white">
@@ -1002,7 +1007,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                     </p>
                   </div>
                   {challenge.kind === 'read-digits' && challenge.targetDigits && (
-                    <span className="shrink-0 rounded-md border border-white/20 bg-white/10 px-2.5 py-1 font-mono text-[14px] font-semibold tracking-widest tabular-nums text-white">
+                    <span className="shrink-0 rounded-lg border border-indigo-400/35 bg-indigo-500/25 px-2.5 py-1 font-mono text-[14px] font-semibold tracking-widest tabular-nums text-white">
                       {challenge.targetDigits.slice(0, 3)} {challenge.targetDigits.slice(3)}
                     </span>
                   )}
@@ -1012,17 +1017,17 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
 
             {/* Permission / Standby Screen */}
             {!isStreamReady && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0f172a] p-6 text-center">
-                {/* Subtle biometric alignment reticle in standby */}
-                <div className="mb-5 flex h-20 w-16 items-center justify-center rounded-full border border-dashed border-white/20">
-                  <Camera className="h-6 w-6 text-white/80" />
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-indigo-950 to-violet-950 p-6 text-center">
+                {/* Colourful biometric alignment reticle in standby */}
+                <div className="mb-5 flex h-20 w-16 items-center justify-center rounded-full border-2 border-dashed border-indigo-300/45 bg-indigo-500/10 shadow-lg shadow-indigo-500/15">
+                  <Camera className="h-6 w-6 text-indigo-200" />
                 </div>
-                <h2 className="text-[16px] font-semibold text-white">
+                <h2 className="text-[16.5px] font-semibold text-white">
                   {permission === 'requesting'
                     ? 'Waiting for camera & microphone permission'
                     : 'Local Camera & Microphone Required'}
                 </h2>
-                <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-white/65">
+                <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-indigo-100/75">
                   Video frames and spoken digits are analyzed strictly in browser memory to verify live 3D movement. No video or audio leaves your device.
                 </p>
                 <div className="mt-5 flex flex-wrap justify-center gap-2.5">
@@ -1030,7 +1035,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                     type="button"
                     disabled={permission === 'requesting'}
                     onClick={enableCameraAndMic}
-                    className="transition-ui inline-flex h-9 items-center gap-2 rounded-md bg-white px-4 text-[13px] font-medium text-[#0f172a] hover:bg-white/90 disabled:opacity-60 cursor-pointer"
+                    className="transition-ui inline-flex h-9 items-center gap-2 rounded-lg bg-gradient-to-r from-blue-500 via-indigo-500 to-violet-500 px-4 text-[13px] font-medium text-white shadow-md shadow-indigo-500/30 hover:opacity-95 disabled:opacity-60 cursor-pointer"
                   >
                     <Camera className="h-3.5 w-3.5" />
                     Enable Camera &amp; Mic
@@ -1038,13 +1043,13 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                   <button
                     type="button"
                     onClick={enableSimulatedMode}
-                    className="transition-ui inline-flex h-9 items-center gap-2 rounded-md border border-white/20 bg-white/10 px-4 text-[13px] font-medium text-white hover:bg-white/15 cursor-pointer"
+                    className="transition-ui inline-flex h-9 items-center gap-2 rounded-lg border border-indigo-300/30 bg-white/10 px-4 text-[13px] font-medium text-white backdrop-blur-sm hover:bg-white/20 cursor-pointer"
                   >
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-cyan-300" />
                     Run Simulated Feed
                   </button>
                 </div>
-                <div className="mt-5 inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-white/45">
+                <div className="mt-5 inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-teal-300/80">
                   <Lock className="h-3 w-3" />
                   Zero server transmission · Local WebRTC stream
                 </div>
@@ -1054,22 +1059,24 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
 
           {/* Real-Time Audio Waveform & Speech Bar under Viewfinder */}
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-hairline bg-canvas p-3">
+            <div className="rounded-xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 via-white to-sky-50/70 p-3">
               <div className="mb-2 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium uppercase tracking-wider text-mute">
-                  <Volume2 className="h-3.5 w-3.5" />
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-indigo-700">
+                  <Volume2 className="h-3.5 w-3.5 text-indigo-600" />
                   Live Audio Level
                 </span>
-                <span className="font-mono text-[11px] tabular-nums text-body">
+                <span className="font-mono text-[11px] font-medium tabular-nums text-indigo-900">
                   RMS {audioPeak}%
                 </span>
               </div>
-              <div className="flex h-9 items-end gap-1 rounded-md border border-hairline bg-elevated px-2 py-1.5">
+              <div className="flex h-9 items-end gap-1 rounded-lg border border-indigo-100 bg-white px-2 py-1.5">
                 {audioBars.map((bar, i) => (
                   <div
                     key={i}
                     className={`flex-1 rounded-xs transition-all duration-100 ${
-                      bar > 32 ? 'bg-cobalt' : 'bg-faint/60'
+                      bar > 32
+                        ? 'bg-gradient-to-t from-blue-600 via-indigo-500 to-cyan-400'
+                        : 'bg-indigo-200/75'
                     }`}
                     style={{ height: `${bar}%` }}
                   />
@@ -1077,19 +1084,19 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
               </div>
             </div>
 
-            <div className="rounded-xl border border-hairline bg-canvas p-3">
+            <div className="rounded-xl border border-teal-100 bg-gradient-to-br from-teal-50/70 via-white to-emerald-50/60 p-3">
               <div className="mb-2 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-medium uppercase tracking-wider text-mute">
-                  <Mic className="h-3.5 w-3.5" />
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-teal-800">
+                  <Mic className="h-3.5 w-3.5 text-teal-600" />
                   Speech / VAD Monitor
                 </span>
                 <span
-                  className={`font-mono text-[10.5px] font-medium ${
+                  className={`font-mono text-[10.5px] font-semibold ${
                     challenge.kind !== 'read-digits'
-                      ? 'text-mute'
+                      ? 'text-teal-700'
                       : digitsMatchedLive
-                      ? 'text-emerald'
-                      : 'text-amber-deep'
+                      ? 'text-emerald-600'
+                      : 'text-amber-600'
                   }`}
                 >
                   {challenge.kind !== 'read-digits'
@@ -1101,7 +1108,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                     : 'VAD FALLBACK'}
                 </span>
               </div>
-              <div className="flex h-9 items-center rounded-md border border-hairline bg-elevated px-3 font-mono text-[12px] text-ink">
+              <div className="flex h-9 items-center rounded-lg border border-teal-100 bg-white px-3 font-mono text-[12px] text-ink">
                 <span className="truncate">
                   {challenge.kind === 'read-digits'
                     ? transcript
@@ -1121,16 +1128,16 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
         {/* Right 40%: Telemetry, Challenge Controls & Verdict */}
         <div className="space-y-4">
           {/* Challenge & Telemetry Card */}
-          <div className="rounded-2xl border border-hairline bg-elevated p-5 shadow-whisper">
+          <div className="rounded-2xl border border-indigo-100 border-t-4 border-t-indigo-500 bg-white/95 p-5 shadow-whisper">
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-mute">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-700">
                 Challenge Configuration
               </span>
               <button
                 type="button"
                 disabled={phase === 'capturing'}
                 onClick={() => pickChallenge()}
-                className="transition-ui inline-flex h-7 items-center gap-1 rounded-md border border-hairline bg-canvas px-2.5 text-[12px] font-medium text-ink hover:bg-hairline-soft disabled:opacity-50 cursor-pointer"
+                className="transition-ui inline-flex h-7 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/80 px-2.5 text-[12px] font-medium text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer"
               >
                 <RefreshCw className="h-3 w-3" />
                 Randomize
@@ -1138,7 +1145,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
             </div>
 
             {/* Challenge Type Segmented Pills */}
-            <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg border border-hairline bg-canvas p-1">
+            <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-indigo-100 bg-indigo-50/60 p-1">
               {(
                 [
                   { kind: 'read-digits', label: 'Read Digits' },
@@ -1151,10 +1158,10 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                   type="button"
                   disabled={phase === 'capturing'}
                   onClick={() => pickChallenge(item.kind)}
-                  className={`transition-ui rounded-md px-2 py-1.5 text-[12px] font-medium cursor-pointer ${
+                  className={`transition-ui rounded-lg px-2 py-1.5 text-[12px] font-medium cursor-pointer ${
                     challenge.kind === item.kind
-                      ? 'bg-elevated text-ink shadow-whisper ring-1 ring-hairline'
-                      : 'text-body hover:text-ink'
+                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs'
+                      : 'text-body hover:bg-white/70 hover:text-ink'
                   }`}
                 >
                   {item.label}
@@ -1163,14 +1170,14 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
             </div>
 
             {/* Active Challenge Detail */}
-            <div className="mt-4 rounded-xl border border-hairline bg-canvas p-4">
+            <div className="mt-4 rounded-xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 via-white to-violet-50/60 p-4">
               <p className="text-[14px] font-semibold text-ink">{challenge.instruction}</p>
               {challenge.targetDigits && (
                 <div className="mt-3 flex items-center gap-1.5">
                   {challenge.targetDigits.split('').map((d, i) => (
                     <span
                       key={i}
-                      className={`flex h-9 flex-1 items-center justify-center rounded-md border border-hairline bg-elevated font-mono text-[16px] font-semibold tabular-nums text-ink ${
+                      className={`flex h-9 flex-1 items-center justify-center rounded-lg border border-indigo-200 bg-white font-mono text-[16px] font-semibold tabular-nums text-indigo-900 shadow-2xs ${
                         i === 2 ? 'mr-2' : ''
                       }`}
                     >
@@ -1184,32 +1191,34 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
 
             {/* Live Biometric Telemetry Pills */}
             <div className="mt-4 grid grid-cols-3 gap-2">
-              <div className="rounded-lg border border-hairline bg-canvas px-3 py-2">
-                <span className="block font-mono text-[10px] uppercase text-mute">Face Lock</span>
-                <span className="mt-0.5 flex items-center gap-1.5 font-mono text-[13px] font-semibold tabular-nums text-ink">
+              <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3 py-2">
+                <span className="block font-mono text-[10px] font-medium uppercase text-emerald-800">
+                  Face Lock
+                </span>
+                <span className="mt-0.5 flex items-center gap-1.5 font-mono text-[13px] font-semibold tabular-nums text-emerald-950">
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      facePresence >= 65 ? 'bg-emerald' : 'bg-faint'
+                    className={`h-2 w-2 rounded-full ${
+                      facePresence >= 65 ? 'bg-emerald-500' : 'bg-slate-400'
                     }`}
                   />
                   {facePresence}%
                 </span>
               </div>
-              <div className="rounded-lg border border-hairline bg-canvas px-3 py-2">
-                <span className="flex items-center gap-1 font-mono text-[10px] uppercase text-mute">
-                  <Eye className="h-3 w-3" />
+              <div className="rounded-xl border border-violet-200/80 bg-violet-50/60 px-3 py-2">
+                <span className="flex items-center gap-1 font-mono text-[10px] font-medium uppercase text-violet-800">
+                  <Eye className="h-3 w-3 text-violet-600" />
                   Blinks
                 </span>
-                <span className="mt-0.5 block font-mono text-[13px] font-semibold tabular-nums text-ink">
+                <span className="mt-0.5 block font-mono text-[13px] font-semibold tabular-nums text-violet-950">
                   {challenge.kind === 'blink-twice' ? `${blinkCount} / 2` : blinkCount}
                 </span>
               </div>
-              <div className="rounded-lg border border-hairline bg-canvas px-3 py-2">
-                <span className="flex items-center gap-1 font-mono text-[10px] uppercase text-mute">
-                  <MoveHorizontal className="h-3 w-3" />
+              <div className="rounded-xl border border-sky-200/80 bg-sky-50/60 px-3 py-2">
+                <span className="flex items-center gap-1 font-mono text-[10px] font-medium uppercase text-sky-800">
+                  <MoveHorizontal className="h-3 w-3 text-sky-600" />
                   Head Yaw
                 </span>
-                <span className="mt-0.5 block font-mono text-[13px] font-semibold tabular-nums text-ink">
+                <span className="mt-0.5 block font-mono text-[13px] font-semibold tabular-nums text-sky-950">
                   {headYawDeg >= 0 ? '+' : ''}
                   {Math.round(headYawDeg)}°
                 </span>
@@ -1218,8 +1227,8 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
 
             {/* Simulation Scenario Selector */}
             {permission === 'simulated' && (
-              <div className="mt-3 flex items-center justify-between rounded-lg border border-hairline bg-canvas px-3 py-2">
-                <span className="font-mono text-[10.5px] uppercase tracking-wider text-mute">
+              <div className="mt-3 flex items-center justify-between rounded-xl border border-indigo-100 bg-indigo-50/50 px-3 py-2">
+                <span className="font-mono text-[10.5px] font-medium uppercase tracking-wider text-indigo-800">
                   Simulation Preset
                 </span>
                 <div className="flex gap-1">
@@ -1229,10 +1238,14 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                       type="button"
                       disabled={phase === 'capturing'}
                       onClick={() => setSimOutcome(opt)}
-                      className={`transition-ui rounded px-2 py-0.5 font-mono text-[11px] uppercase cursor-pointer ${
+                      className={`transition-ui rounded-md px-2 py-0.5 font-mono text-[11px] uppercase cursor-pointer ${
                         simOutcome === opt
-                          ? 'bg-primary text-on-primary'
-                          : 'text-body hover:text-ink'
+                          ? opt === 'pass'
+                            ? 'bg-emerald-600 text-white'
+                            : opt === 'review'
+                            ? 'bg-amber-500 text-white'
+                            : 'bg-rose-600 text-white'
+                          : 'text-body hover:bg-white hover:text-ink'
                       }`}
                     >
                       {opt}
@@ -1248,7 +1261,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                   type="button"
                   disabled={!isStreamReady}
                   onClick={startCapture}
-                  className="transition-ui inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-[13.5px] font-medium text-on-primary hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                  className="transition-ui inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-4 text-[13.5px] font-semibold text-white shadow-sm shadow-emerald-500/25 hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
                 >
                   <Play className="h-3.5 w-3.5" />
                   {phase === 'completed' ? 'Run Challenge Again' : 'Start Liveness Check'}
@@ -1257,9 +1270,9 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                 <button
                   type="button"
                   onClick={finishCapture}
-                  className="transition-ui inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-hairline bg-canvas px-4 text-[13.5px] font-medium text-ink hover:bg-hairline-soft cursor-pointer"
+                  className="transition-ui inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 text-[13.5px] font-semibold text-rose-800 hover:bg-rose-100 cursor-pointer"
                 >
-                  <Square className="h-3.5 w-3.5 fill-current text-crimson" />
+                  <Square className="h-3.5 w-3.5 fill-current text-rose-600" />
                   Finish Check Early ({timeLeft}s)
                 </button>
               )}
@@ -1267,9 +1280,19 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
           </div>
 
           {/* Verdict & Signal Breakdown Card */}
-          <div className="rounded-2xl border border-hairline bg-elevated p-5 shadow-whisper">
+          <div
+            className={`rounded-2xl border border-indigo-100 bg-white/95 p-5 shadow-whisper ${
+              result
+                ? result.verdict === 'PASS'
+                  ? 'border-t-4 border-t-emerald-500'
+                  : result.verdict === 'NEEDS_REVIEW'
+                  ? 'border-t-4 border-t-amber-500'
+                  : 'border-t-4 border-t-rose-500'
+                : 'border-t-4 border-t-sky-400'
+            }`}
+          >
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-mute">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-700">
                 Verification Result
               </span>
               {result && <StatusBadge verdict={result.verdict} size="sm" />}
@@ -1277,15 +1300,15 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
 
             {phase === 'analyzing' ? (
               <div className="py-10 text-center">
-                <div className="mx-auto mb-3 h-6 w-6 animate-spin rounded-full border-2 border-hairline border-t-ink" />
+                <div className="mx-auto mb-3 h-7 w-7 animate-spin rounded-full border-3 border-indigo-200 border-t-indigo-600" />
                 <p className="text-[14px] font-medium text-ink">Evaluating liveness signals...</p>
-                <p className="mt-1 font-mono text-[11.5px] text-mute">
+                <p className="mt-1 font-mono text-[11.5px] text-indigo-700/80">
                   Checking facial kinematics &amp; audio coherence
                 </p>
               </div>
             ) : result ? (
               <div className="animate-panel-enter mt-4 space-y-4">
-                <div className="flex items-center gap-4 rounded-xl border border-hairline bg-canvas p-4">
+                <div className="flex items-center gap-4 rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50/60 to-white p-4">
                   <ConfidenceRing score={result.confidence} verdict={result.verdict} />
                   <div className="min-w-0 flex-1">
                     <p className="text-[13px] font-semibold text-ink">
@@ -1303,18 +1326,18 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                 <div
                   className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-[12.5px] ${
                     result.verdict === 'PASS'
-                      ? 'border-emerald-border bg-emerald-soft text-emerald-deep'
+                      ? 'border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50/70 text-emerald-900'
                       : result.verdict === 'NEEDS_REVIEW'
-                      ? 'border-amber-border bg-amber-soft text-amber-deep'
-                      : 'border-crimson-border bg-crimson-soft text-crimson-deep'
+                      ? 'border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50/70 text-amber-900'
+                      : 'border-rose-200 bg-gradient-to-r from-rose-50 to-red-50/70 text-rose-900'
                   }`}
                 >
                   {result.verdict === 'PASS' ? (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
                   ) : result.verdict === 'NEEDS_REVIEW' ? (
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                   ) : (
-                    <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
                   )}
                   <div className="space-y-1">
                     <p className="leading-relaxed">{result.plainVerdict.detail}</p>
@@ -1328,7 +1351,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                   {result.signals.map((sig) => (
                     <div
                       key={sig.key}
-                      className="rounded-lg border border-hairline bg-canvas p-3"
+                      className="rounded-xl border border-indigo-100/80 bg-slate-50/70 p-3"
                     >
                       <ConfidenceMeter
                         score={sig.score}
@@ -1341,8 +1364,8 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
                   ))}
                 </div>
 
-                <div className="flex items-center gap-2 font-mono text-[11px] text-mute">
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald" />
+                <div className="flex items-center gap-2 font-mono text-[11px] text-emerald-700">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
                   Recorded to local audit log
                 </div>
               </div>

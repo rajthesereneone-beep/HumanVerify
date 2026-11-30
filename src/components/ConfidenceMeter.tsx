@@ -20,24 +20,31 @@ export const ConfidenceMeter: React.FC<ConfidenceMeterProps> = ({
 
   const barColor =
     inferredVerdict === 'PASS'
-      ? 'bg-emerald'
+      ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
       : inferredVerdict === 'NEEDS_REVIEW'
-      ? 'bg-amber'
-      : 'bg-crimson';
+      ? 'bg-gradient-to-r from-amber-500 to-orange-400'
+      : 'bg-gradient-to-r from-rose-500 to-red-500';
+
+  const scoreTextColor =
+    inferredVerdict === 'PASS'
+      ? 'text-emerald-700'
+      : inferredVerdict === 'NEEDS_REVIEW'
+      ? 'text-amber-700'
+      : 'text-rose-700';
 
   return (
     <div className="w-full">
       {label && (
         <div className="mb-1.5 flex items-center justify-between gap-2 text-[13px]">
           <span className="font-medium text-ink">{label}</span>
-          <span className="font-mono text-[12px] font-medium tabular-nums text-body">
+          <span className={`font-mono text-[12px] font-semibold tabular-nums ${scoreTextColor}`}>
             {clamped}%
           </span>
         </div>
       )}
       <div
-        className={`w-full overflow-hidden rounded-full border border-hairline bg-hairline-soft ${
-          compact ? 'h-1.5' : 'h-2'
+        className={`w-full overflow-hidden rounded-full border border-indigo-100 bg-slate-100 ${
+          compact ? 'h-2' : 'h-2.5'
         }`}
         role="progressbar"
         aria-valuenow={clamped}

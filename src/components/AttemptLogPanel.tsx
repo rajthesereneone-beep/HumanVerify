@@ -30,6 +30,23 @@ const MODES: ('ALL' | VerificationMode)[] = [
   'Voice Check',
 ];
 
+function formatModeLabel(mode: VerificationMode): string {
+  return mode === 'Voice Check' ? 'Audio Upload' : mode;
+}
+
+function modeBadgeStyle(mode: VerificationMode): string {
+  switch (mode) {
+    case 'Live Challenge':
+      return 'border-indigo-200 bg-indigo-50 text-indigo-700';
+    case 'Photo Upload':
+      return 'border-violet-200 bg-violet-50 text-violet-700';
+    case 'Video Upload':
+      return 'border-sky-200 bg-sky-50 text-sky-700';
+    case 'Voice Check':
+      return 'border-teal-200 bg-teal-50 text-teal-700';
+  }
+}
+
 export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
   logs,
   onClearLogs,
@@ -88,13 +105,18 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
     <section aria-label="Verification Audit Log" className="space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-ink">
-            Verification Audit Log
-          </h1>
-          <p className="text-[13px] text-body">
-            Local session history stored strictly in browser <code className="font-mono text-[12px] text-ink">localStorage</code>.
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-600 via-emerald-600 to-cyan-500 text-white shadow-md shadow-teal-500/20">
+            <History className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-[21px] font-semibold tracking-[-0.02em] text-ink">
+              Verification Audit Log
+            </h1>
+            <p className="text-[13px] text-body">
+              Local session history stored strictly in browser <code className="font-mono text-[12px] text-teal-800">localStorage</code>.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -102,9 +124,9 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
             <button
               type="button"
               onClick={onLoadSampleLogs}
-              className="transition-ui inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 text-[12.5px] font-medium text-ink hover:bg-hairline-soft cursor-pointer"
+              className="transition-ui inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50/80 px-3 text-[12.5px] font-medium text-teal-800 shadow-whisper hover:bg-teal-100/80 cursor-pointer"
             >
-              <Database className="h-3.5 w-3.5 text-body" />
+              <Database className="h-3.5 w-3.5 text-teal-600" />
               Load Sample History
             </button>
           ) : confirmClear ? (
@@ -116,14 +138,14 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
                   setExpandedId(null);
                   setConfirmClear(false);
                 }}
-                className="transition-ui inline-flex h-8 items-center rounded-lg bg-crimson px-3 text-[12.5px] font-medium text-white cursor-pointer"
+                className="transition-ui inline-flex h-8.5 items-center rounded-lg bg-rose-600 px-3 text-[12.5px] font-medium text-white shadow-xs hover:bg-rose-700 cursor-pointer"
               >
                 Confirm Clear
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmClear(false)}
-                className="transition-ui inline-flex h-8 items-center rounded-lg border border-hairline bg-elevated px-3 text-[12.5px] text-body hover:text-ink cursor-pointer"
+                className="transition-ui inline-flex h-8.5 items-center rounded-lg border border-indigo-200 bg-white px-3 text-[12.5px] text-body hover:text-ink cursor-pointer"
               >
                 Cancel
               </button>
@@ -132,7 +154,7 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
             <button
               type="button"
               onClick={() => setConfirmClear(true)}
-              className="transition-ui inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-elevated px-3 text-[12.5px] font-medium text-body hover:border-crimson-border hover:text-crimson cursor-pointer"
+              className="transition-ui inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 text-[12.5px] font-medium text-rose-700 hover:bg-rose-100/80 cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Clear Logs
@@ -144,19 +166,43 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
       {/* Summary Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: 'Total Checks', value: String(stats.total) },
-          { label: 'Passed', value: String(stats.passed) },
-          { label: 'Flagged', value: String(stats.flagged) },
-          { label: 'Mean Score', value: stats.total ? `${stats.avgConfidence}%` : '—' },
+          {
+            label: 'Total Checks',
+            value: String(stats.total),
+            card: 'border-indigo-200/80 border-t-4 border-t-indigo-500 bg-gradient-to-br from-indigo-50/70 via-white to-blue-50/40',
+            labelColor: 'text-indigo-700',
+            valueColor: 'text-indigo-950',
+          },
+          {
+            label: 'Passed',
+            value: String(stats.passed),
+            card: 'border-emerald-200/80 border-t-4 border-t-emerald-500 bg-gradient-to-br from-emerald-50/70 via-white to-teal-50/40',
+            labelColor: 'text-emerald-700',
+            valueColor: 'text-emerald-950',
+          },
+          {
+            label: 'Flagged',
+            value: String(stats.flagged),
+            card: 'border-amber-200/80 border-t-4 border-t-amber-500 bg-gradient-to-br from-amber-50/70 via-white to-rose-50/40',
+            labelColor: 'text-amber-700',
+            valueColor: 'text-amber-950',
+          },
+          {
+            label: 'Mean Score',
+            value: stats.total ? `${stats.avgConfidence}%` : '—',
+            card: 'border-violet-200/80 border-t-4 border-t-violet-500 bg-gradient-to-br from-violet-50/70 via-white to-fuchsia-50/40',
+            labelColor: 'text-violet-700',
+            valueColor: 'text-violet-950',
+          },
         ].map((stat) => (
           <div
             key={stat.label}
-            className="rounded-xl border border-hairline bg-elevated px-4 py-3 shadow-whisper"
+            className={`rounded-xl border px-4 py-3 shadow-whisper ${stat.card}`}
           >
-            <span className="font-mono text-[10.5px] uppercase tracking-wider text-mute">
+            <span className={`font-mono text-[10.5px] font-semibold uppercase tracking-wider ${stat.labelColor}`}>
               {stat.label}
             </span>
-            <p className="mt-1 font-mono text-[22px] font-semibold tabular-nums text-ink">
+            <p className={`mt-1 font-mono text-[22px] font-semibold tabular-nums ${stat.valueColor}`}>
               {stat.value}
             </p>
           </div>
@@ -164,9 +210,9 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
       </div>
 
       {/* Filters & Search Bar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-hairline bg-elevated p-3.5 shadow-whisper sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-xl border border-indigo-100 bg-white/95 p-3.5 shadow-whisper sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-hairline bg-canvas p-1">
+          <div className="inline-flex rounded-lg border border-indigo-100 bg-indigo-50/60 p-1">
             {(
               [
                 { id: 'ALL', label: `All (${stats.total})` },
@@ -180,8 +226,8 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
                 onClick={() => setStatusFilter(pill.id)}
                 className={`transition-ui rounded-md px-2.5 py-1 font-mono text-[11px] font-medium cursor-pointer ${
                   statusFilter === pill.id
-                    ? 'bg-elevated text-ink shadow-whisper ring-1 ring-hairline'
-                    : 'text-body hover:text-ink'
+                    ? 'bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-xs'
+                    : 'text-body hover:bg-white/70 hover:text-ink'
                 }`}
               >
                 {pill.label}
@@ -193,71 +239,71 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
             aria-label="Filter by verification mode"
             value={modeFilter}
             onChange={(e) => setModeFilter(e.target.value as 'ALL' | VerificationMode)}
-            className="h-8 rounded-lg border border-hairline bg-canvas px-2.5 text-[12.5px] text-ink outline-none focus:border-cobalt"
+            className="h-8 rounded-lg border border-indigo-200 bg-indigo-50/40 px-2.5 text-[12.5px] text-ink outline-none focus:border-indigo-500"
           >
             {MODES.map((m) => (
               <option key={m} value={m}>
-                {m === 'ALL' ? 'All Modes' : m}
+                {m === 'ALL' ? 'All Modes' : formatModeLabel(m)}
               </option>
             ))}
           </select>
         </div>
 
         <div className="relative sm:w-64">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-mute" />
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-indigo-500" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search file, challenge, or note..."
-            className="h-8 w-full rounded-lg border border-hairline bg-canvas pl-8 pr-3 text-[12.5px] text-ink placeholder:text-faint outline-none focus:border-cobalt"
+            className="h-8 w-full rounded-lg border border-indigo-200 bg-indigo-50/30 pl-8 pr-3 text-[12.5px] text-ink placeholder:text-faint outline-none focus:border-indigo-500"
           />
         </div>
       </div>
 
       {/* Empty State or Scannable Data Table with Expandable Rows */}
       {logs.length === 0 ? (
-        <div className="rounded-2xl border border-hairline bg-elevated px-6 py-14 text-center shadow-whisper">
-          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-hairline bg-canvas text-mute">
+        <div className="rounded-2xl border border-indigo-100 bg-white/95 px-6 py-14 text-center shadow-whisper">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-500 text-white shadow-md shadow-teal-500/20">
             <History className="h-5 w-5" />
           </div>
-          <h2 className="text-[15px] font-semibold text-ink">
+          <h2 className="text-[15.5px] font-semibold text-ink">
             No verification attempts recorded yet
           </h2>
           <p className="mx-auto mt-1 max-w-md text-[13px] text-body">
-            Complete a Live Liveness Check or inspect a Photo, Video, or Voice file to populate this audit trail.
+            Complete a Live Liveness Check or inspect a Photo, Video, or Audio file to populate this audit trail.
           </p>
           <button
             type="button"
             onClick={onLoadSampleLogs}
-            className="transition-ui mt-4 inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-[13px] font-medium text-on-primary hover:opacity-90 cursor-pointer"
+            className="transition-ui mt-4 inline-flex h-9 items-center gap-2 rounded-lg bg-gradient-to-r from-teal-600 to-emerald-600 px-4 text-[13px] font-medium text-white shadow-sm shadow-teal-500/25 hover:opacity-95 cursor-pointer"
           >
             <Database className="h-3.5 w-3.5" />
             Populate Sample Records
           </button>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-hairline bg-elevated p-10 text-center">
+        <div className="rounded-2xl border border-indigo-100 bg-white/95 p-10 text-center shadow-whisper">
           <p className="text-[14px] font-medium text-ink">No matching verification records</p>
           <p className="mt-1 text-[13px] text-mute">
             Clear your search query or adjust the status/mode filter.
           </p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-hairline bg-elevated shadow-whisper">
+        <div className="overflow-hidden rounded-2xl border border-indigo-100 bg-white/95 shadow-whisper">
           {/* Desktop Data Table */}
           <table className="hidden w-full border-collapse text-left md:table">
             <thead>
-              <tr className="border-b border-hairline bg-canvas font-mono text-[10.5px] uppercase tracking-wider text-mute">
-                <th className="w-8 px-3 py-3 font-medium" aria-label="Expand" />
-                <th className="px-4 py-3 font-medium">Timestamp</th>
-                <th className="px-4 py-3 font-medium">Mode</th>
-                <th className="px-4 py-3 font-medium">Target / Challenge</th>
-                <th className="px-4 py-3 font-medium text-right">Score</th>
-                <th className="px-4 py-3 font-medium">Verdict</th>
+              <tr className="border-b border-indigo-100 bg-gradient-to-r from-indigo-50/70 via-slate-50 to-teal-50/60 font-mono text-[10.5px] uppercase tracking-wider text-indigo-800">
+                <th className="w-8 px-3 py-3 font-semibold" aria-label="Expand" />
+                <th className="px-4 py-3 font-semibold">Timestamp</th>
+                <th className="px-4 py-3 font-semibold">Mode</th>
+                <th className="px-4 py-3 font-semibold">Target / Challenge</th>
+                <th className="px-4 py-3 font-semibold text-right">Score</th>
+                <th className="px-4 py-3 font-semibold">Verdict</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-hairline text-[13px]">
+            <tbody className="divide-y divide-indigo-100/70 text-[13px]">
               {filtered.map((entry) => {
                 const isExpanded = expandedId === entry.id;
                 return (
@@ -265,13 +311,13 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
                     <tr
                       onClick={() => setExpandedId(isExpanded ? null : entry.id)}
                       className={`transition-ui cursor-pointer ${
-                        isExpanded ? 'bg-hairline-soft/70' : 'hover:bg-canvas'
+                        isExpanded ? 'bg-indigo-50/60' : 'hover:bg-indigo-50/30'
                       }`}
                     >
-                      <td className="px-3 py-3 text-mute">
+                      <td className="px-3 py-3 text-indigo-500">
                         <ChevronRight
                           className={`h-4 w-4 transition-transform duration-200 ${
-                            isExpanded ? 'rotate-90 text-ink' : ''
+                            isExpanded ? 'rotate-90 text-indigo-700' : ''
                           }`}
                         />
                       </td>
@@ -279,15 +325,19 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
                         {formatTimestamp(entry.timestamp)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
-                        <span className="rounded-md border border-hairline bg-canvas px-2 py-0.5 font-mono text-[11px] text-body">
-                          {entry.mode}
+                        <span
+                          className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium ${modeBadgeStyle(
+                            entry.mode
+                          )}`}
+                        >
+                          {formatModeLabel(entry.mode)}
                         </span>
                       </td>
                       <td className="max-w-md px-4 py-3">
                         <div className="flex items-center gap-2 truncate font-medium text-ink">
                           <span className="truncate">{entry.targetName}</span>
                           {entry.isSample && (
-                            <span className="shrink-0 rounded bg-hairline-soft px-1.5 py-0.2 font-mono text-[10px] uppercase text-mute">
+                            <span className="shrink-0 rounded bg-indigo-100/80 px-1.5 py-0.2 font-mono text-[10px] uppercase text-indigo-700">
                               Sample
                             </span>
                           )}
@@ -303,13 +353,13 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
                     </tr>
 
                     {isExpanded && (
-                      <tr className="bg-canvas/70">
+                      <tr className="bg-indigo-50/30">
                         <td colSpan={6} className="px-6 py-4">
                           <div className="animate-panel-enter space-y-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5 text-[12px] text-body">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2.5 text-[12px] text-body">
                               <span>{entry.keyNotes}</span>
                               {entry.details.processingMode && (
-                                <span className="font-mono text-[11px] text-mute">
+                                <span className="font-mono text-[11px] text-indigo-700">
                                   {entry.details.processingMode}
                                 </span>
                               )}
@@ -320,7 +370,7 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
                                 {entry.details.signals.map((sig) => (
                                   <div
                                     key={sig.label}
-                                    className="rounded-xl border border-hairline bg-elevated p-3"
+                                    className="rounded-xl border border-indigo-100 bg-white p-3 shadow-2xs"
                                   >
                                     <ConfidenceMeter score={sig.score} label={sig.label} compact />
                                     {sig.summary && (
@@ -340,8 +390,8 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
                                     key={f.code}
                                     className={`flex items-start gap-2 rounded-xl border p-3 text-[12px] ${
                                       f.severity === 'critical'
-                                        ? 'border-crimson-border bg-crimson-soft text-crimson-deep'
-                                        : 'border-amber-border bg-amber-soft text-amber-deep'
+                                        ? 'border-rose-200 bg-rose-50 text-rose-900'
+                                        : 'border-amber-200 bg-amber-50 text-amber-900'
                                     }`}
                                   >
                                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -369,7 +419,7 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
           </table>
 
           {/* Mobile Expandable List */}
-          <div className="divide-y divide-hairline md:hidden">
+          <div className="divide-y divide-indigo-100 md:hidden">
             {filtered.map((entry) => {
               const isExpanded = expandedId === entry.id;
               return (
@@ -380,8 +430,12 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
                     className="w-full text-left cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-md border border-hairline bg-canvas px-2 py-0.5 font-mono text-[10.5px] text-body">
-                        {entry.mode}
+                      <span
+                        className={`rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-medium ${modeBadgeStyle(
+                          entry.mode
+                        )}`}
+                      >
+                        {formatModeLabel(entry.mode)}
                       </span>
                       <StatusBadge verdict={entry.verdict} />
                     </div>
@@ -394,11 +448,11 @@ export const AttemptLogPanel: React.FC<AttemptLogPanelProps> = ({
                   </button>
 
                   {isExpanded && (
-                    <div className="animate-panel-enter mt-3 space-y-2.5 border-t border-hairline pt-3">
+                    <div className="animate-panel-enter mt-3 space-y-2.5 border-t border-indigo-100 pt-3">
                       {entry.details.signals.map((sig) => (
                         <div
                           key={sig.label}
-                          className="rounded-lg border border-hairline bg-canvas p-2.5"
+                          className="rounded-lg border border-indigo-100 bg-indigo-50/40 p-2.5"
                         >
                           <ConfidenceMeter score={sig.score} label={sig.label} compact />
                           {sig.summary && (

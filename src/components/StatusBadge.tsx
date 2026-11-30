@@ -9,9 +9,9 @@ interface StatusBadgeProps {
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ verdict, size = 'sm' }) => {
   const styles: Record<VerificationVerdict, string> = {
-    PASS: 'bg-emerald-soft text-emerald-deep border-emerald-border',
-    NEEDS_REVIEW: 'bg-amber-soft text-amber-deep border-amber-border',
-    FAIL: 'bg-crimson-soft text-crimson-deep border-crimson-border',
+    PASS: 'bg-gradient-to-r from-emerald-50 to-teal-50 text-emerald-800 border-emerald-300 shadow-xs',
+    NEEDS_REVIEW: 'bg-gradient-to-r from-amber-50 to-orange-50 text-amber-800 border-amber-300 shadow-xs',
+    FAIL: 'bg-gradient-to-r from-rose-50 to-red-50 text-rose-800 border-rose-300 shadow-xs',
   };
 
   const labels: Record<VerificationVerdict, string> = {
