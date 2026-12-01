@@ -66,6 +66,9 @@ const SPOKEN_DIGIT_WORDS: Record<string, string> = {
   zero: '0',
   oh: '0',
   o: '0',
+  owe: '0',
+  naught: '0',
+  nought: '0',
   one: '1',
   won: '1',
   two: '2',
@@ -74,12 +77,14 @@ const SPOKEN_DIGIT_WORDS: Record<string, string> = {
   three: '3',
   four: '4',
   for: '4',
+  fore: '4',
   five: '5',
   six: '6',
   seven: '7',
   eight: '8',
   ate: '8',
   nine: '9',
+  niner: '9',
 };
 
 const SPOKEN_TEENS_WORDS: Record<string, string> = {
@@ -99,6 +104,7 @@ const SPOKEN_TENS_WORDS: Record<string, number> = {
   twenty: 20,
   thirty: 30,
   forty: 40,
+  fourty: 40,
   fifty: 50,
   sixty: 60,
   seventy: 70,
@@ -115,18 +121,38 @@ const SPOKEN_UNIT_VALUES: Record<string, number> = {
   three: 3,
   four: 4,
   for: 4,
+  fore: 4,
   five: 5,
   six: 6,
   seven: 7,
   eight: 8,
   ate: 8,
   nine: 9,
+  niner: 9,
 };
 
 interface SpokenTranscriptTokens {
   cleanedDigits: string;
   digitTokenCount: number;
   nonDigitWordCount: number;
+}
+
+function isNumberStartToken(token: string | undefined): boolean {
+  if (!token) return false;
+  return (
+    /^\d+$/.test(token) ||
+    SPOKEN_DIGIT_WORDS[token] !== undefined ||
+    SPOKEN_TEENS_WORDS[token] !== undefined ||
+    SPOKEN_TENS_WORDS[token] !== undefined ||
+    token === 'double' ||
+    token === 'triple'
+  );
+}
+
+function resolveSingleDigit(token: string | undefined): string | null {
+  if (!token) return null;
+  if (/^\d$/.test(token)) return token;
+  return SPOKEN_DIGIT_WORDS[token] ?? null;
 }
 
 function tokenizeSpokenTranscript(transcript: string): SpokenTranscriptTokens {
@@ -142,12 +168,69 @@ function tokenizeSpokenTranscript(transcript: string): SpokenTranscriptTokens {
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
+
+    // Handle "double four" -> "44", "triple zero" -> "000"
+    if (token === 'double' || token === 'triple') {
+      const repeated = resolveSingleDigit(tokens[i + 1]);
+      if (repeated !== null) {
+        const count = token === 'double' ? 2 : 3;
+        cleanedDigits += repeated.repeat(count);
+        digitTokenCount += count;
+        i += 1;
+        continue;
+      }
+    }
+
+    // Handle "<1-9> hundred [and] [<1-99>]" -> 3-digit group (e.g. "four hundred and eighty two" -> "482")
+    const hundredsDigit = resolveSingleDigit(token);
+    if (hundredsDigit !== null && hundredsDigit !== '0' && tokens[i + 1] === 'hundred') {
+      let total = Number(hundredsDigit) * 100;
+      let j = i + 2;
+      if (tokens[j] === 'and' && isNumberStartToken(tokens[j + 1])) {
+        j += 1;
+      }
+      const rem = tokens[j];
+      if (rem && SPOKEN_TENS_WORDS[rem] !== undefined) {
+        const nextUnit = SPOKEN_UNIT_VALUES[tokens[j + 1]] ?? (/^[1-9]$/.test(tokens[j + 1] ?? '') ? Number(tokens[j + 1]) : undefined);
+        if (nextUnit !== undefined) {
+          total += SPOKEN_TENS_WORDS[rem] + nextUnit;
+          j += 2;
+        } else {
+          total += SPOKEN_TENS_WORDS[rem];
+          j += 1;
+        }
+      } else if (rem && SPOKEN_TEENS_WORDS[rem]) {
+        total += Number(SPOKEN_TEENS_WORDS[rem]);
+        j += 1;
+      } else if (rem && SPOKEN_UNIT_VALUES[rem] !== undefined) {
+        total += SPOKEN_UNIT_VALUES[rem];
+        j += 1;
+      } else if (rem && /^\d{1,2}$/.test(rem)) {
+        const remVal = Number(rem);
+        if (remVal >= 1 && remVal <= 99) {
+          total += remVal;
+          j += 1;
+        }
+      }
+      cleanedDigits += String(total);
+      digitTokenCount += 3;
+      i = j - 1;
+      continue;
+    }
+
+    // Ignore connector "and" when joining spoken number chunks
+    if (token === 'and' && digitTokenCount > 0 && isNumberStartToken(tokens[i + 1])) {
+      continue;
+    }
+
     if (/^\d+$/.test(token)) {
       cleanedDigits += token;
       digitTokenCount += token.length;
     } else if (SPOKEN_TENS_WORDS[token] !== undefined) {
       const next = tokens[i + 1];
-      const unitVal = next ? SPOKEN_UNIT_VALUES[next] : undefined;
+      const unitVal =
+        (next ? SPOKEN_UNIT_VALUES[next] : undefined) ??
+        (next && /^[1-9]$/.test(next) ? Number(next) : undefined);
       if (unitVal !== undefined) {
         cleanedDigits += String(SPOKEN_TENS_WORDS[token] + unitVal);
         digitTokenCount += 2;
@@ -200,16 +283,11 @@ export interface SpokenDigitEvaluation {
   digitTokenCount: number;
 }
 
-/**
- * Compares spoken transcript against target digits using ordered sequence matching
- * and rejects utterances dominated by non-digit words.
- */
-export function evaluateSpokenDigits(
-  transcript: string,
+function scoreTokenizedDigits(
+  tokens: SpokenTranscriptTokens,
   targetDigits: string
 ): SpokenDigitEvaluation {
-  const { cleanedDigits, digitTokenCount, nonDigitWordCount } =
-    tokenizeSpokenTranscript(transcript);
+  const { cleanedDigits, digitTokenCount, nonDigitWordCount } = tokens;
 
   if (!targetDigits || !cleanedDigits) {
     return {
@@ -231,12 +309,16 @@ export function evaluateSpokenDigits(
     : Math.max(targetDigits.length, cleanedDigits.length);
   const ratio = denom > 0 ? lcs / denom : 0;
 
+  const allowedNonDigitWords = digitTokenCount >= 6 ? 3 : 2;
   const wordsDominate = nonDigitWordCount > digitTokenCount;
   const matched =
     !wordsDominate &&
-    (exactMatch || (ratio >= 0.8 && nonDigitWordCount <= 2));
+    (exactMatch || (ratio >= 0.8 && nonDigitWordCount <= allowedNonDigitWords));
   const partialMatch =
-    !matched && !wordsDominate && ratio >= 0.65 && nonDigitWordCount <= 2;
+    !matched &&
+    !wordsDominate &&
+    ratio >= 0.65 &&
+    nonDigitWordCount <= allowedNonDigitWords;
 
   return {
     cleanedDigits,
@@ -248,8 +330,267 @@ export function evaluateSpokenDigits(
   };
 }
 
+/**
+ * Compares spoken transcript against target digits using ordered sequence matching
+ * and rejects utterances dominated by non-digit words.
+ */
+export function evaluateSpokenDigits(
+  transcript: string,
+  targetDigits: string
+): SpokenDigitEvaluation {
+  const primary = scoreTokenizedDigits(tokenizeSpokenTranscript(transcript), targetDigits);
+
+  // Web Speech API often splits spoken compound numbers like "eighty two" into "80 2".
+  // Check a collapsed tens+unit variant and keep it only if it improves target alignment.
+  const collapsedTranscript = transcript.replace(
+    /\b(20|30|40|50|60|70|80|90)\s+([1-9])\b/g,
+    (_, tens, unit) => String(Number(tens) + Number(unit))
+  );
+  if (collapsedTranscript !== transcript) {
+    const collapsedEval = scoreTokenizedDigits(
+      tokenizeSpokenTranscript(collapsedTranscript),
+      targetDigits
+    );
+    if (
+      (collapsedEval.matched && !primary.matched) ||
+      collapsedEval.ratio > primary.ratio
+    ) {
+      return collapsedEval;
+    }
+  }
+
+  return primary;
+}
+
+/**
+ * Picks the best SpeechRecognition alternative for digit challenges while
+ * preserving the recognizer's top hypothesis when digit scores are tied.
+ */
+export function selectBestDigitTranscript(
+  alternatives: readonly string[],
+  targetDigits: string
+): string {
+  const cleanedAlts = alternatives.map((a) => a.trim()).filter(Boolean);
+  if (cleanedAlts.length === 0) return '';
+  if (!targetDigits || cleanedAlts.length === 1) return cleanedAlts[0];
+
+  let bestAlt = cleanedAlts[0];
+  let bestScore = -Infinity;
+
+  for (let i = 0; i < cleanedAlts.length; i++) {
+    const alt = cleanedAlts[i];
+    const ev = evaluateSpokenDigits(alt, targetDigits);
+    const score =
+      (ev.matched ? 1000 : 0) +
+      (ev.partialMatch ? 200 : 0) +
+      ev.ratio * 100 +
+      Math.min(12, ev.digitTokenCount) * 2 -
+      ev.nonDigitWordCount * 3 -
+      i * 0.01;
+    if (score > bestScore) {
+      bestScore = score;
+      bestAlt = alt;
+    }
+  }
+
+  return bestAlt;
+}
+
 export function extractSpokenDigits(transcript: string): string {
   return tokenizeSpokenTranscript(transcript).cleanedDigits;
+}
+
+export interface VoiceFrameTelemetry {
+  bars: number[]; // 24 spectrum bars (8..100)
+  level: number; // calibrated voice level (0..1)
+  levelPct: number; // 0..100
+  isSpeaking: boolean;
+  vadActiveFrames: number;
+  audioRmsPeak: number;
+  speechBurstCount: number;
+}
+
+/**
+ * Adaptive Web Audio Voice Activity & Speech-Band Detector.
+ * Combines DC-removed time-domain RMS with speech-band (80 Hz – 3.8 kHz) and
+ * fricative-band (3.8 – 7.5 kHz) spectral energy against an adaptive ambient noise floor.
+ */
+export class VoiceActivityDetector {
+  private noiseFloor = 0.025;
+  private baselineFrames = 0;
+  private lastActiveTs = 0;
+  private lastBurstTs = 0;
+  private wasRawActive = false;
+  private vadActiveFrames = 0;
+  private audioRmsPeak = 0;
+  private speechBurstCount = 0;
+
+  resetSession(): void {
+    this.lastActiveTs = 0;
+    this.lastBurstTs = 0;
+    this.wasRawActive = false;
+    this.vadActiveFrames = 0;
+    this.audioRmsPeak = 0;
+    this.speechBurstCount = 0;
+  }
+
+  resetAll(): void {
+    this.noiseFloor = 0.025;
+    this.baselineFrames = 0;
+    this.resetSession();
+  }
+
+  processFrame(
+    timeDomain: ArrayLike<number>,
+    freqBins: ArrayLike<number>,
+    sampleRate: number,
+    fftSize: number,
+    timestampMs = Date.now(),
+    isCapturing = true
+  ): VoiceFrameTelemetry {
+    // 1. DC-removed time-domain waveform RMS
+    let calibratedRms = 0;
+    if (timeDomain.length > 0) {
+      let mean = 0;
+      for (let i = 0; i < timeDomain.length; i++) {
+        mean += timeDomain[i];
+      }
+      mean /= timeDomain.length;
+
+      let sumSq = 0;
+      for (let i = 0; i < timeDomain.length; i++) {
+        const centered = timeDomain[i] - mean;
+        sumSq += centered * centered;
+      }
+      const rawRms = Math.sqrt(sumSq / timeDomain.length);
+      calibratedRms = clamp(Math.pow(rawRms * 5.2, 0.72), 0, 1);
+    }
+
+    // 2. Speech-band spectral energy (80 Hz - 7500 Hz) & 24-bar log-spaced visualizer
+    const numBins = freqBins.length;
+    const binHz = sampleRate / Math.max(1, fftSize);
+    let lowSum = 0;
+    let lowCnt = 0;
+    let speechSqSum = 0;
+    let speechCnt = 0;
+    const topSpeechBins = [0, 0, 0, 0, 0, 0];
+    let fricSum = 0;
+    let fricCnt = 0;
+
+    for (let k = 0; k < numBins; k++) {
+      const hz = k * binHz;
+      const mag = (freqBins[k] ?? 0) / 255;
+      if (hz < 80) {
+        lowSum += mag;
+        lowCnt++;
+      } else if (hz <= 3800) {
+        speechSqSum += mag * mag;
+        speechCnt++;
+        if (mag > topSpeechBins[0]) {
+          topSpeechBins[0] = mag;
+          topSpeechBins.sort((a, b) => a - b);
+        }
+      } else if (hz <= 7500) {
+        fricSum += mag;
+        fricCnt++;
+      }
+    }
+
+    const lowEnergy = lowCnt > 0 ? lowSum / lowCnt : 0;
+    const speechRms = speechCnt > 0 ? Math.sqrt(speechSqSum / speechCnt) : 0;
+    const speechPeakAvg =
+      topSpeechBins.reduce((acc, v) => acc + v, 0) / topSpeechBins.length;
+    const speechBandEnergy = speechRms * 0.55 + speechPeakAvg * 0.45;
+    const fricEnergy = fricCnt > 0 ? fricSum / fricCnt : 0;
+    const speechLevel = clamp(speechBandEnergy * 0.82 + fricEnergy * 0.18, 0, 1);
+
+    const voiceSpectralRatio =
+      (speechBandEnergy + fricEnergy) /
+      (lowEnergy + speechBandEnergy + fricEnergy + 0.01);
+
+    const bars: number[] = [];
+    const minFreq = 80;
+    const maxFreq = Math.min(7500, sampleRate * 0.45);
+    const freqRatio = Math.max(2, maxFreq / minFreq);
+    for (let b = 0; b < 24; b++) {
+      const f0 = minFreq * Math.pow(freqRatio, b / 24);
+      const f1 = minFreq * Math.pow(freqRatio, (b + 1) / 24);
+      const startBin = clamp(Math.floor(f0 / binHz), 0, Math.max(0, numBins - 1));
+      const endBin = clamp(Math.ceil(f1 / binHz), startBin, Math.max(0, numBins - 1));
+      let peak = 0;
+      let sum = 0;
+      let cnt = 0;
+      for (let k = startBin; k <= endBin; k++) {
+        const mag = (freqBins[k] ?? 0) / 255;
+        if (mag > peak) peak = mag;
+        sum += mag;
+        cnt++;
+      }
+      const bandVal = cnt > 0 ? (sum / cnt) * 0.5 + peak * 0.5 : 0;
+      bars.push(clamp(Math.round(Math.max(8, bandVal * 118)), 8, 100));
+    }
+
+    const combinedLevel = clamp(calibratedRms * 0.62 + speechLevel * 0.38, 0, 1);
+
+    // 3. Adaptive ambient noise floor & hangover-smoothed VAD
+    if (this.baselineFrames < 8) {
+      this.noiseFloor = clamp(
+        this.baselineFrames === 0
+          ? combinedLevel
+          : this.noiseFloor * 0.75 + combinedLevel * 0.25,
+        0.005,
+        0.16
+      );
+      this.baselineFrames += 1;
+    }
+
+    const snrThreshold = Math.max(0.055, this.noiseFloor * 1.65 + 0.028);
+    const spectralVoiceLike = speechLevel >= 0.045 && voiceSpectralRatio >= 0.38;
+    const rawActive =
+      (combinedLevel >= snrThreshold ||
+        (calibratedRms >= 0.09 && speechLevel >= 0.06)) &&
+      spectralVoiceLike;
+
+    if (!rawActive && combinedLevel < this.noiseFloor * 1.5) {
+      this.noiseFloor = clamp(this.noiseFloor * 0.96 + combinedLevel * 0.04, 0.005, 0.16);
+    }
+
+    if (rawActive) {
+      this.lastActiveTs = timestampMs;
+    }
+    const isSpeaking =
+      rawActive || (this.lastActiveTs > 0 && timestampMs - this.lastActiveTs <= 170);
+
+    if (isCapturing) {
+      if (combinedLevel > this.audioRmsPeak) {
+        this.audioRmsPeak = combinedLevel;
+      }
+      if (isSpeaking) {
+        this.vadActiveFrames += 1;
+      }
+      if (rawActive && !this.wasRawActive && timestampMs - this.lastBurstTs >= 130) {
+        this.speechBurstCount += 1;
+        this.lastBurstTs = timestampMs;
+      }
+      this.wasRawActive = rawActive;
+    } else {
+      this.wasRawActive = false;
+    }
+
+    return {
+      bars,
+      level: combinedLevel,
+      levelPct: Math.round(combinedLevel * 100),
+      isSpeaking,
+      vadActiveFrames: this.vadActiveFrames,
+      audioRmsPeak: this.audioRmsPeak,
+      speechBurstCount: this.speechBurstCount,
+    };
+  }
+}
+
+export function createVoiceActivityDetector(): VoiceActivityDetector {
+  return new VoiceActivityDetector();
 }
 
 export interface FaceBoxNorm {
@@ -935,6 +1276,7 @@ export interface EvaluateSessionInput {
   returnedToCenter?: boolean;
   audioRmsPeak: number;
   vadActiveFrames: number;
+  speechBurstCount?: number;
   transcriptObserved: string | null;
   speechRecognitionAvailable?: boolean;
 }
@@ -1118,13 +1460,15 @@ export function evaluateLivenessSession(input: EvaluateSessionInput): LivenessRe
   );
 
   if (challenge.kind === 'read-digits' && challenge.targetDigits) {
+    const burstCount = input.speechBurstCount ?? 0;
     if (hasTranscript) {
       const digitEval = evaluateSpokenDigits(rawTranscript, challenge.targetDigits);
       digitMatchRatio = digitEval.ratio;
       if (digitEval.matched) {
         digitsMatched = true;
+        const hasLiveVoiceEnergy = input.vadActiveFrames > 2 || burstCount >= 2;
         voiceScore = clamp(
-          Math.round(digitEval.ratio * 78 + (input.vadActiveFrames > 2 ? 20 : 6)),
+          Math.round(digitEval.ratio * 78 + (hasLiveVoiceEnergy ? 20 : 6)),
           78,
           98
         );
@@ -1137,13 +1481,18 @@ export function evaluateLivenessSession(input: EvaluateSessionInput): LivenessRe
         voiceScore = clamp(Math.round(18 + digitEval.ratio * 32), 18, 42);
       }
     } else if (
-      !input.speechRecognitionAvailable &&
-      input.vadActiveFrames >= 4 &&
-      input.audioRmsPeak >= 0.06
+      (!input.speechRecognitionAvailable &&
+        input.vadActiveFrames >= 4 &&
+        input.audioRmsPeak >= 0.06) ||
+      (input.vadActiveFrames >= 8 && input.audioRmsPeak >= 0.1 && burstCount >= 2)
     ) {
-      // Only fall back to VAD when speech recognition itself is unavailable
+      // Fall back to VAD when speech recognition is unavailable or produced no transcript despite clear multi-burst speech
       digitsMatched = null;
-      voiceScore = clamp(Math.round(62 + input.audioRmsPeak * 85), 62, 88);
+      voiceScore = clamp(
+        Math.round(64 + input.audioRmsPeak * 65 + Math.min(10, burstCount * 2)),
+        64,
+        88
+      );
     } else {
       digitsMatched = false;
       voiceScore = 30;

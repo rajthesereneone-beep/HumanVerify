@@ -24,11 +24,13 @@ import type {
 } from '../types/verification';
 import {
   createLivenessVisionTracker,
+  createVoiceActivityDetector,
   evaluateLivenessSession,
   evaluateSpokenDigits,
   extractHeadPoseFromLandmarks,
   extractHeadPoseFromMatrix,
   generateChallenge,
+  selectBestDigitTranscript,
   type ExternalFaceTelemetry,
   type FaceBoxNorm,
 } from '../lib/pipelines/livenessPipeline';
@@ -50,6 +52,7 @@ type SessionPhase = 'ready' | 'capturing' | 'analyzing' | 'completed';
 interface SpeechRecognitionLike {
   continuous: boolean;
   interimResults: boolean;
+  maxAlternatives?: number;
   lang: string;
   onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
   onerror: ((event?: { error?: string }) => void) | null;
@@ -101,6 +104,10 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
   simOutcomeRef.current = simOutcome;
 
   const visionTrackerRef = useRef(createLivenessVisionTracker());
+  const voiceDetectorRef = useRef(createVoiceActivityDetector());
+  const speechRestartTimerRef = useRef<number | null>(null);
+  const finishTimerRef = useRef<number | null>(null);
+  const speechFlushCallbackRef = useRef<(() => void) | null>(null);
   const facePresenceRef = useRef(0);
   const motionCueRef = useRef(0);
   const headYawRef = useRef(0);
@@ -117,6 +124,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
     returnedToCenter: false,
     audioRmsPeak: 0,
     vadFrames: 0,
+    speechBurstCount: 0,
     transcript: '',
     speechRecognitionAvailable: false,
   });
@@ -134,6 +142,15 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    if (speechRestartTimerRef.current) {
+      window.clearTimeout(speechRestartTimerRef.current);
+      speechRestartTimerRef.current = null;
+    }
+    if (finishTimerRef.current) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
+    speechFlushCallbackRef.current = null;
     const activeSpeech = speechRef.current;
     speechRef.current = null;
     if (activeSpeech) {
@@ -156,6 +173,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
       videoRef.current.srcObject = null;
     }
     visionTrackerRef.current.resetAll();
+    voiceDetectorRef.current.resetAll();
     setMicActive(false);
   }, []);
 
@@ -367,6 +385,9 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
     const freqData = analyserRef.current
       ? new Uint8Array(analyserRef.current.frequencyBinCount)
       : null;
+    const timeData = analyserRef.current
+      ? new Float32Array(analyserRef.current.fftSize)
+      : null;
 
     const loop = () => {
       tick++;
@@ -516,33 +537,28 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
         setPeakYawDeg(peakYawRef.current);
       }
 
-      if (analyserRef.current && freqData && tick % 2 === 0) {
-        analyserRef.current.getByteFrequencyData(freqData);
-        const bucketSize = Math.max(1, Math.floor(freqData.length / 24));
-        const nextBars: number[] = [];
-        let energySum = 0;
-
-        for (let b = 0; b < 24; b++) {
-          let sum = 0;
-          for (let j = 0; j < bucketSize; j++) {
-            sum += freqData[b * bucketSize + j] ?? 0;
-          }
-          const avg = sum / bucketSize / 255;
-          energySum += avg;
-          nextBars.push(Math.max(8, Math.min(100, Math.round(avg * 145))));
+      if (analyserRef.current && freqData && timeData && tick % 2 === 0) {
+        if (audioCtxRef.current?.state === 'suspended' && curPhase === 'capturing') {
+          audioCtxRef.current.resume().catch(() => {});
         }
+        analyserRef.current.getFloatTimeDomainData(timeData);
+        analyserRef.current.getByteFrequencyData(freqData);
+        const voiceTelemetry = voiceDetectorRef.current.processFrame(
+          timeData,
+          freqData,
+          audioCtxRef.current?.sampleRate ?? 48000,
+          analyserRef.current.fftSize,
+          Date.now(),
+          curPhase === 'capturing'
+        );
 
-        const rms = energySum / 24;
-        setAudioBars(nextBars);
-        setAudioPeak(Math.round(rms * 100));
+        setAudioBars(voiceTelemetry.bars);
+        setAudioPeak(voiceTelemetry.levelPct);
 
         if (curPhase === 'capturing') {
-          if (rms > sessionStatsRef.current.audioRmsPeak) {
-            sessionStatsRef.current.audioRmsPeak = rms;
-          }
-          if (rms > 0.05) {
-            sessionStatsRef.current.vadFrames += 1;
-          }
+          sessionStatsRef.current.audioRmsPeak = voiceTelemetry.audioRmsPeak;
+          sessionStatsRef.current.vadFrames = voiceTelemetry.vadActiveFrames;
+          sessionStatsRef.current.speechBurstCount = voiceTelemetry.speechBurstCount;
         }
       } else if (permission === 'simulated' && tick % 3 === 0) {
         const activeSpeech =
@@ -602,14 +618,25 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-          audio: true,
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
         });
       } catch {
-        hasAudio = false;
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-          audio: false,
-        });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: true,
+          });
+        } catch {
+          hasAudio = false;
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false,
+          });
+        }
       }
 
       streamRef.current = stream;
@@ -619,16 +646,24 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
       }
 
       if (hasAudio && stream.getAudioTracks().length > 0) {
+        stream.getAudioTracks().forEach((track) => {
+          track.enabled = true;
+        });
         const AudioCtx =
           window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const audioCtx = new AudioCtx();
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume().catch(() => {});
+        }
         const source = audioCtx.createMediaStreamSource(stream);
         const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 128;
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.55;
         source.connect(analyser);
         audioCtxRef.current = audioCtx;
         analyserRef.current = analyser;
+        voiceDetectorRef.current.resetAll();
         setMicActive(true);
       }
 
@@ -668,20 +703,34 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
   };
 
   const finishCapture = useCallback(() => {
+    if (phaseRef.current === 'analyzing') return;
     phaseRef.current = 'analyzing';
-    const activeSpeech = speechRef.current;
-    speechRef.current = null;
-    if (activeSpeech) {
-      try {
-        activeSpeech.stop();
-      } catch {
-        // ignore
-      }
+
+    if (speechRestartTimerRef.current) {
+      window.clearTimeout(speechRestartTimerRef.current);
+      speechRestartTimerRef.current = null;
+    }
+    if (finishTimerRef.current) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
     }
 
+    const activeSpeech = speechRef.current;
+    speechRef.current = null;
     setPhase('analyzing');
 
-    window.setTimeout(() => {
+    let settled = false;
+    const startedAnalyzingAt = Date.now();
+
+    const finalizeEvaluation = () => {
+      if (settled) return;
+      settled = true;
+      speechFlushCallbackRef.current = null;
+      if (finishTimerRef.current) {
+        window.clearTimeout(finishTimerRef.current);
+        finishTimerRef.current = null;
+      }
+
       const stats = sessionStatsRef.current;
       const avgFace =
         stats.faceSamples.length > 0
@@ -705,6 +754,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
         returnedToCenter: stats.returnedToCenter,
         audioRmsPeak: stats.audioRmsPeak,
         vadActiveFrames: stats.vadFrames,
+        speechBurstCount: stats.speechBurstCount,
         transcriptObserved: stats.transcript || null,
         speechRecognitionAvailable: stats.speechRecognitionAvailable,
       });
@@ -732,13 +782,47 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
           })),
         },
       });
-    }, 550);
+    };
+
+    if (activeSpeech) {
+      speechFlushCallbackRef.current = () => {
+        const elapsed = Date.now() - startedAnalyzingAt;
+        const remainingMinPause = Math.max(80, 480 - elapsed);
+        if (finishTimerRef.current) {
+          window.clearTimeout(finishTimerRef.current);
+        }
+        finishTimerRef.current = window.setTimeout(finalizeEvaluation, remainingMinPause);
+      };
+      try {
+        activeSpeech.stop();
+      } catch {
+        // ignore
+      }
+      finishTimerRef.current = window.setTimeout(finalizeEvaluation, 850);
+    } else {
+      finishTimerRef.current = window.setTimeout(finalizeEvaluation, 550);
+    }
   }, [challenge, onRecordLog, permission, simOutcome]);
 
   const startCapture = () => {
     if (permission !== 'granted' && permission !== 'simulated') return;
 
+    if (speechRestartTimerRef.current) {
+      window.clearTimeout(speechRestartTimerRef.current);
+      speechRestartTimerRef.current = null;
+    }
+    if (finishTimerRef.current) {
+      window.clearTimeout(finishTimerRef.current);
+      finishTimerRef.current = null;
+    }
+    speechFlushCallbackRef.current = null;
+
+    if (audioCtxRef.current?.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
+
     visionTrackerRef.current.resetSession();
+    voiceDetectorRef.current.resetSession();
     peakYawRef.current = 0;
     headYawRef.current = 0;
     sessionStatsRef.current = {
@@ -751,6 +835,7 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
       returnedToCenter: false,
       audioRmsPeak: 0,
       vadFrames: 0,
+      speechBurstCount: 0,
       transcript: '',
       speechRecognitionAvailable: false,
     };
@@ -773,16 +858,27 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
       if (Recognition) {
         try {
           const rec = new Recognition();
+          const targetDigits = challenge.targetDigits ?? '';
           rec.continuous = true;
           rec.interimResults = true;
-          rec.lang = 'en-US';
+          rec.maxAlternatives = 5;
+          rec.lang =
+            navigator.language && /^en-[a-z]{2}/i.test(navigator.language)
+              ? navigator.language
+              : 'en-US';
           let committedText = '';
           let currentSessionText = '';
           rec.onresult = (event) => {
             const parts: string[] = [];
             for (let i = 0; i < event.results.length; i++) {
-              const part = event.results[i][0]?.transcript?.trim();
-              if (part) parts.push(part);
+              const res = event.results[i];
+              const alts: string[] = [];
+              for (let a = 0; a < res.length; a++) {
+                const candidate = res[a]?.transcript?.trim();
+                if (candidate) alts.push(candidate);
+              }
+              const bestPart = selectBestDigitTranscript(alts, targetDigits);
+              if (bestPart) parts.push(bestPart);
             }
             currentSessionText = parts.join(' ');
             const fullText = [committedText, currentSessionText].filter(Boolean).join(' ');
@@ -806,16 +902,29 @@ export const LiveLivenessPanel: React.FC<LiveLivenessPanelProps> = ({ onRecordLo
               committedText = [committedText, currentSessionText].filter(Boolean).join(' ');
               currentSessionText = '';
             }
+            if (phaseRef.current === 'analyzing' && speechFlushCallbackRef.current) {
+              speechFlushCallbackRef.current();
+              return;
+            }
             if (
               phaseRef.current === 'capturing' &&
               speechRef.current === rec &&
               sessionStatsRef.current.speechRecognitionAvailable
             ) {
-              try {
-                rec.start();
-              } catch {
-                // ignore
-              }
+              speechRestartTimerRef.current = window.setTimeout(() => {
+                speechRestartTimerRef.current = null;
+                if (
+                  phaseRef.current === 'capturing' &&
+                  speechRef.current === rec &&
+                  sessionStatsRef.current.speechRecognitionAvailable
+                ) {
+                  try {
+                    rec.start();
+                  } catch {
+                    // ignore
+                  }
+                }
+              }, 60);
             }
           };
           rec.start();
